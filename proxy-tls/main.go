@@ -26,7 +26,7 @@ import (
 )
 
 var (
-	appVersion  = "1.0.0"
+	appVersion  = "1.1.0"
 	buildCommit = "dev"
 	buildDate   = "unknown"
 )
@@ -404,6 +404,9 @@ func loadConfig(cfgPath string) (ProxyConfig, string, error) {
 	var cfg ProxyConfig
 	data, err := os.ReadFile(cfgPath)
 	if err != nil {
+		if os.IsNotExist(err) {
+			return cfg, "", fmt.Errorf("nie znaleziono pliku konfiguracji (%s) — uruchom najpierw 'roger-tls-proxy.exe init' lub użyj graficznego instalatora Windows (roger-tls-proxy-*-windows-x64-setup.exe)", cfgPath)
+		}
 		return cfg, "", err
 	}
 	if err := json.Unmarshal(data, &cfg); err != nil {

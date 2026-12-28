@@ -12,7 +12,13 @@ Lekkie, bez-zależnościowe proxy szyfrujące (napisane w Go — wyłącznie bib
 [Roger PR Master (Windows)]
 ```
 
-## 1. Instalacja jako usługa Windows (zalecane)
+## 1. Graficzny instalator Windows (`setup.exe`, zalecane)
+
+1. Pobierz plik **`roger-tls-proxy-vX.Y.Z-windows-x64-setup.exe`** z [GitHub Releases](https://github.com/Arkanista/ROGER-RACS4-Web-Manager/releases/latest).
+2. Uruchom instalator i przejdź przez kreator (Inno Setup 6): port nasłuchu TLS (`64443`), lokalny adres PR Master (`127.0.0.1:64181`), opcjonalne SAN/allowlista IP, wymóg mTLS oraz opcjonalna blokada jawnego portu `64181`.
+3. Instalator wygeneruje certyfikaty w `C:\Program Files\RogerTlsProxy\`, zapisze odcisk w `SERVER_FINGERPRINT.txt`, otworzy port w Zaporze Windows oraz zarejestruje i uruchomi usługę **`RogerTlsProxy`**.
+
+## 1b. Instalacja ze skryptu `.bat` (paczka ZIP)
 
 1. Skopiuj `roger-tls-proxy.exe` oraz zawartość `proxy-tls/windows/` do jednego folderu na serwerze Windows z PR Masterem.
 2. Kliknij prawym przyciskiem **`install_proxy_windows.bat`** → **Uruchom jako administrator**.

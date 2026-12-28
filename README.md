@@ -225,12 +225,16 @@ Jeśli serwer działa wyłącznie w sieci LAN, możesz użyć wyzwania **DNS-01*
 
 Roger RUD-2 działa na Windows jako standardowe urządzenie **USB HID** (nie wymaga sterowników producenta). Masz do wyboru dwie gotowe opcje:
 
-#### Opcja A: Prosty instalator
+#### Opcja A (zalecane): Graficzny instalator Windows (`setup.exe`)
 1. Podłącz czytnik USB Roger RUD-2 do komputera.
-2. Uruchom dwukrotnie **`agent\windows\install_agent_windows.bat`**.
-3. Jeśli brakuje Python 3, instalator zaproponuje automatyczną instalację przez `winget`.
-4. Podaj adres panelu WWW, nazwę stanowiska, weryfikację SSL (`t`/`n`), `AGENT_TOKEN` oraz wybierz autostart w tle.
-5. Agent zostanie zainstalowany w `%LOCALAPPDATA%\RogerRUD2Agent` (z lokalnym `.venv` i skrótami `test_czytnika.bat` oraz `uruchom_konsola.bat`). Deinstalacja: `agent\windows\uninstall_agent_windows.bat`.
+2. Pobierz plik **`roger-rud2-agent-vX.Y.Z-windows-x64-setup.exe`** z [GitHub Releases](https://github.com/Arkanista/ROGER-RACS4-Web-Manager/releases/latest) i uruchom go.
+3. Kreator (Inno Setup 6, nie wymaga Pythona ani praw administratora) poprowadzi krok po kroku:
+   - adres panelu WWW (np. `https://roger.twojadomena.pl`),
+   - nazwa stanowiska widoczna w panelu,
+   - opcjonalny token `AGENT_TOKEN`,
+   - weryfikacja certyfikatu SSL (`t`/zaznaczone dla Let's Encrypt, odznacz przy samopodpisanym),
+   - autostart w tle przy logowaniu do Windows oraz opcjonalny skrót na pulpicie.
+4. Po zakończeniu agent uruchomi się automatycznie w tle, a w Menu Start znajdziesz skróty: **Roger RUD-2 Agent (w tle)**, **konsola diagnostyczna**, **Test czytnika USB RUD-2** i **Odinstaluj**.
 
 #### Opcja B: Wersja przenośna bez instalatora (Portable)
 1. Pobierz gotowe archiwum `roger-rud2-agent-vX.Y.Z-windows-portable.zip` z [GitHub Releases](https://github.com/Arkanista/ROGER-RACS4-Web-Manager/releases/latest) (zawiera skompilowane **`roger-agent.exe`** — nie wymaga instalowania Pythona!) albo wygeneruj lokalnie `./agent/windows/build_portable_zip.sh`.
@@ -255,10 +259,22 @@ Domyślnie protokół TCP **Roger PR Master** (`64181`) przesyła dane (hasło o
 [ROGER RACS4 Web Manager] ── TLS 1.3 + mTLS (64443) ──> [roger-tls-proxy.exe (Windows)] ── TCP 127.0.0.1:64181 ──> [Roger PR Master]
 ```
 
-### Krok 1: Pobranie gotowej paczki (zalecane) lub kompilacja ze źródeł
+### Krok 1 (Opcja A — zalecane): Graficzny instalator Windows (`setup.exe`)
 
-- **Opcja zalecana (GitHub Releases):** pobierz gotowe archiwum `roger-tls-proxy-vX.Y.Z-windows-amd64.zip` ze strony [GitHub Releases](https://github.com/Arkanista/ROGER-RACS4-Web-Manager/releases/latest) (w razie potrzeby zweryfikuj sumę kontrolną w pliku `SHA256SUMS.txt`). Paczka zawiera gotowy plik `roger-tls-proxy.exe`, skrypty instalacyjne usługi Windows oraz tryb przenośny.
-- **Alternatywnie — kompilacja ze źródeł (Go 1.22+):**
+1. Na serwerze Windows, na którym działa **Roger PR Master**, pobierz plik **`roger-tls-proxy-vX.Y.Z-windows-x64-setup.exe`** ze strony [GitHub Releases](https://github.com/Arkanista/ROGER-RACS4-Web-Manager/releases/latest) (sumy kontrolne znajdziesz w `SHA256SUMS.txt`).
+2. Uruchom instalator — kreator (Inno Setup 6) poprosi o uprawnienia administratora i zapyta o:
+   - **Port nasłuchu szyfrowanego TLS** `[64443]` — port, na którym proxy wystawi szyfrowany kanał dla panelu WWW.
+   - **Lokalny adres Roger PR Master** `[127.0.0.1:64181]` — docelowy adres PR Mastera na tym samym serwerze Windows.
+   - **Dodatkowe IP lub domena serwera (SAN)** — pozostaw puste (autowykrywanie) albo wpisz np. `192.168.1.100,prmaster.local`.
+   - **Dozwolone IP serwera WWW (allowlista)** — opcjonalny filtr adresów źródłowych (np. `192.168.1.50`).
+   - **Opcje bezpieczeństwa:** wymóg certyfikatu klienta **mTLS** (domyślnie włączony), opcjonalna blokada zewnętrznego ruchu TCP `64181` w Zaporze Windows (zalecamy zaznaczyć dopiero po teście TLS), automatyczny start usługi **`RogerTlsProxy`** oraz otwarcie folderu z certyfikatami po zakończeniu.
+3. Instalator automatycznie wygeneruje certyfikaty **ECDSA P-256** (`ca.crt`, `ca.key`, `server.crt`, `server.key`, `client.crt`, `client.key`), zapisze odcisk SHA-256 w `SERVER_FINGERPRINT.txt`, otworzy port w Zaporze Windows, zarejestruje i uruchomi usługę **`RogerTlsProxy`** (z autorestartem po awarii) oraz utworzy skróty w Menu Start.
+4. *(Aktualizacja)* Przy ponownym uruchomieniu nowszej wersji instalatora istniejące certyfikaty i plik `proxy_config.json` zostaną zachowane. Deinstalacja odbywa się standardowo przez **Ustawienia → Aplikacje** lub skrót w Menu Start.
+
+### Krok 1 (Opcja B): Paczka ZIP / skrypt `.bat` lub kompilacja ze źródeł
+
+- **Gotowy ZIP (skrypty instalacyjne + tryb portable):** pobierz `roger-tls-proxy-vX.Y.Z-windows-amd64.zip` z [GitHub Releases](https://github.com/Arkanista/ROGER-RACS4-Web-Manager/releases/latest) i uruchom **`install_proxy_windows.bat`** jako Administrator (lub **`start_proxy_portable.bat`** w trybie przenośnym).
+- **Kompilacja ze źródeł (Go 1.22+):**
   ```bash
   # Na Linux / macOS (tworzy binarki Windows + Linux oraz gotowy ZIP)
   cd proxy-tls
@@ -270,24 +286,6 @@ Domyślnie protokół TCP **Roger PR Master** (`64181`) przesyła dane (hasło o
   cd proxy-tls
   go build -trimpath -ldflags="-s -w" -o roger-tls-proxy.exe .
   ```
-
-### Krok 2 (Opcja A): Instalacja jako natywna usługa Windows (`RogerTlsProxy`) — zalecane
-
-1. Skopiuj zawartość wypakowanej paczki `roger-tls-proxy-windows\` (albo plik `roger-tls-proxy.exe` wraz z zawartością `proxy-tls\windows\`) do jednego folderu na serwerze Windows, na którym działa **Roger PR Master**.
-2. Kliknij prawym przyciskiem myszy na **`install_proxy_windows.bat`** i wybierz **Uruchom jako administrator**.
-3. Odpowiedz na pytania kreatora (wciśnięcie `Enter` przyjmuje bezpieczną wartość domyślną):
-   - **Port nasłuchu szyfrowanego TLS** `[64443]` — port, na którym proxy wystawi szyfrowany kanał dla panelu WWW.
-   - **Lokalny adres Roger PR Master** `[127.0.0.1:64181]` — docelowy adres PR Mastera na tym samym serwerze Windows.
-   - **Dodatkowe IP/domena tego serwera Windows do certyfikatu (SAN)** — pozostaw puste, aby instalator wykrył adresy automatycznie, albo wpisz np. `192.168.1.100,prmaster.local`.
-   - **Dozwolone IP serwera panelu WWW (allowlista)** — opcjonalny filtr adresów źródłowych (np. `192.168.1.50`), lub `Enter` dla wszystkich.
-   - **Wymagać certyfikatu klienta mTLS?** `[t]` — zalecane `t` (wzajemne uwierzytelnianie certyfikatami obu stron).
-   - **Zablokować w Zaporze Windows zewnętrzny dostęp do jawnego portu `64181`?** `[n]` — zalecamy najpierw zostawić `n`, przetestować połączenie TLS w panelu WWW, a dopiero potem zablokować jawny port.
-4. Instalator automatycznie:
-   - skopiuje binarkę do `C:\Program Files\RogerTlsProxy\`,
-   - wygeneruje lokalne certyfikaty **ECDSA P-256** (`ca.crt`, `ca.key`, `server.crt`, `server.key`, `client.crt`, `client.key`) oraz plik `proxy_config.json`,
-   - otworzy w Zaporze Windows port szyfrowany (domyślnie TCP `64443`),
-   - zarejestruje i uruchomi natywną usługę **`RogerTlsProxy`** z automatycznym startem wraz z systemem oraz autorestartem po awarii,
-   - wypisze odcisk **SHA-256** certyfikatu serwera.
 
 **Zarządzanie usługą w PowerShell (Administrator):**
 ```powershell
@@ -361,11 +359,13 @@ Wszystkie komponenty projektu (`VERSION`, `package.json`, `web/server/package.js
 
 | Artefakt | Opis |
 | --- | --- |
-| `roger-tls-proxy-vX.Y.Z-windows-amd64.zip` | Proxy TLS 1.3 / mTLS na Windows (instalator usługi + tryb portable + `roger-tls-proxy.exe`) |
+| `roger-tls-proxy-vX.Y.Z-windows-x64-setup.exe` | **Zalecane:** graficzny instalator usługi **Roger PR Master TLS Proxy** (Windows x64, Inno Setup 6) |
+| `roger-rud2-agent-vX.Y.Z-windows-x64-setup.exe` | **Zalecane:** graficzny instalator **Roger RUD-2 USB Reader Agent** (Windows x64, bez Pythona, Inno Setup 6) |
+| `roger-tls-proxy-vX.Y.Z-windows-amd64.zip` | Proxy TLS 1.3 / mTLS na Windows (skrypty instalacyjne + tryb portable + `roger-tls-proxy.exe`) |
 | `roger-tls-proxy-vX.Y.Z-windows-amd64.exe` | Samodzielna binarka proxy TLS 1.3 (Windows x64) |
 | `roger-tls-proxy-vX.Y.Z-linux-amd64` / `-arm64` | Samodzielne binarki proxy TLS 1.3 (Linux x64 / ARM64) |
 | `roger-rud2-agent-vX.Y.Z-windows-portable.zip` | Agent czytnika USB RUD-2 dla Windows (wersja przenośna z `roger-agent.exe`, bez Pythona) |
-| `roger-rud2-agent-vX.Y.Z-windows-installer.zip` | Agent czytnika USB RUD-2 dla Windows (instalator + `roger-agent.exe`) |
+| `roger-rud2-agent-vX.Y.Z-windows-installer.zip` | Agent czytnika USB RUD-2 dla Windows (skrypt instalacyjny + `roger-agent.exe`) |
 | `roger-rud2-agent-vX.Y.Z-windows-amd64.exe` | Samodzielna binarka agenta RUD-2 (Windows x64) |
 | `roger-rud2-agent-vX.Y.Z-linux.tar.gz` | Agent czytnika USB RUD-2 dla Linux (binarka + instalator `systemd`) |
 | `roger-rud2-agent-vX.Y.Z-linux-amd64` | Samodzielna binarka agenta RUD-2 (Linux x64) |

@@ -110,3 +110,49 @@ jobs:
           python3 -m pip install websockets requests urllib3
           python3 -m py_compile agent/roger_agent.py
           python3 agent/roger_agent.py --version
+
+  verify-windows-installers:
+    name: Verify Inno Setup installers (Windows)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go 1.24
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache: false
+
+      - name: Compile proxy & validate both .iss installers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ver = (Get-Content VERSION -Raw).Trim()
+          New-Item -ItemType Directory -Force -Path stage_proxy, stage_agent, out | Out-Null
+
+          Push-Location proxy-tls
+          $env:GOOS = "windows"; $env:GOARCH = "amd64"; $env:CGO_ENABLED = "0"
+          go build -trimpath -ldflags="-s -w -X main.appVersion=$ver" -o ..\stage_proxy\roger-tls-proxy.exe .
+          Pop-Location
+
+          # Minimal stub to syntax-check roger-rud2-agent.iss quickly in CI
+          Copy-Item "stage_proxy\roger-tls-proxy.exe" "stage_agent\roger-agent.exe"
+
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          if (-not (Test-Path $iscc)) { throw "ISCC.exe not found" }
+
+          $proxyDir = (Resolve-Path stage_proxy).Path
+          $agentDir = (Resolve-Path stage_agent).Path
+          $outDir = (Resolve-Path out).Path
+
+          & $iscc "/DMyAppVersion=$ver" "/DSourceDir=$proxyDir" "/DOutputName=roger-tls-proxy-v$ver-windows-x64-setup" "/O$outDir" "packaging\windows\roger-tls-proxy.iss"
+          if ($LASTEXITCODE -ne 0) { throw "roger-tls-proxy.iss failed ($LASTEXITCODE)" }
+
+          & $iscc "/DMyAppVersion=$ver" "/DSourceDir=$agentDir" "/DOutputName=roger-rud2-agent-v$ver-windows-x64-setup" "/O$outDir" "packaging\windows\roger-rud2-agent.iss"
+          if ($LASTEXITCODE -ne 0) { throw "roger-rud2-agent.iss failed ($LASTEXITCODE)" }
+
+          Get-ChildItem out/ | Format-Table Name, Length
