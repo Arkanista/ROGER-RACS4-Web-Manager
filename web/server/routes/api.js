@@ -31,6 +31,19 @@ const __apiFilename = fileURLToPath(import.meta.url);
 const __apiDirname = path.dirname(__apiFilename);
 const SERVER_ROOT = path.resolve(__apiDirname, '..');
 const APP_ROOT = path.resolve(SERVER_ROOT, '../..');
+
+function readAppVersion() {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(SERVER_ROOT, 'package.json'), 'utf8'));
+    if (pkg.version) return String(pkg.version).trim();
+  } catch (_) {}
+  try {
+    const ver = fs.readFileSync(path.join(APP_ROOT, 'VERSION'), 'utf8').trim();
+    if (ver) return ver;
+  } catch (_) {}
+  return '1.0.0';
+}
+const APP_VERSION = readAppVersion();
 import { authenticateToken, requireRole, cleanIp } from '../auth.js';
 import { rudReader } from '../rudReader.js';
 import { 
@@ -57,7 +70,7 @@ function broadcastSse(payload) {
 
 // Healthcheck endpoint (bez wrażliwych danych)
 router.get('/health', (req, res) => {
-  res.json({ status: 'ok', service: 'roger-web-manager' });
+  res.json({ status: 'ok', service: 'roger-web-manager', version: APP_VERSION });
 });
 
 // Przekazywanie odczytów z czytnika USB Roger RUD-2 do przeglądarek przez SSE
@@ -1435,6 +1448,7 @@ router.get('/system-status', authenticateToken, requireRole(['ADMIN']), async (r
         totalBytes: os.totalmem(),
         freeBytes: os.freemem()
       },
+      appVersion: APP_VERSION,
       nodeVersion: process.version,
       hostname: os.hostname(),
       ssl,

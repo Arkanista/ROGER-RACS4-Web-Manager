@@ -20,6 +20,8 @@ import urllib3
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
+__version__ = "1.0.0"
+
 IS_WINDOWS = sys.platform == "win32"
 ROGER_VID = 0x23E7
 ROGER_PID = 0x0006
@@ -43,7 +45,10 @@ try:
 except ImportError:
     websockets = None
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+if getattr(sys, "frozen", False):
+    BASE_DIR = os.path.dirname(os.path.abspath(sys.executable))
+else:
+    BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CONFIG_PATH = os.path.join(BASE_DIR, "agent_config.json")
 AGENT_TOKEN_PATH = os.path.join(BASE_DIR, ".agent_token")
 
@@ -51,6 +56,12 @@ AGENT_TOKEN_PATH = os.path.join(BASE_DIR, ".agent_token")
 def parse_args():
     parser = argparse.ArgumentParser(
         description="Agent czytnika USB Roger RUD-2 dla ROGER RACS4 Web Manager"
+    )
+    parser.add_argument(
+        "-v",
+        "--version",
+        action="version",
+        version=f"roger-rud2-agent {__version__}",
     )
     parser.add_argument(
         "--config",
@@ -483,7 +494,7 @@ class RogerAgent:
 
     async def main(self):
         print("=" * 60)
-        print("  ROGER RUD-2 READER - AGENT STACJI ROBOCZEJ")
+        print(f"  ROGER RACS4 RUD-2 AGENT v{__version__}")
         print(f"  System: {'Windows (hidapi)' if IS_WINDOWS else 'Linux (hidraw)'}")
         print(f"  Konfiguracja: {self.config_path}")
         print("=" * 60, flush=True)

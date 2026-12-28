@@ -25,7 +25,11 @@ import (
 	"time"
 )
 
-const appVersion = "1.0.0"
+var (
+	appVersion  = "1.0.0"
+	buildCommit = "dev"
+	buildDate   = "unknown"
+)
 const serviceName = "RogerTlsProxy"
 
 type ProxyConfig struct {
@@ -595,7 +599,11 @@ func main() {
 			}
 			return
 		case "version", "--version", "-v":
-			fmt.Printf("roger-tls-proxy %s\n", appVersion)
+			if buildCommit != "" && buildCommit != "dev" {
+				fmt.Printf("roger-tls-proxy v%s (commit %s, built %s)\n", appVersion, buildCommit, buildDate)
+			} else {
+				fmt.Printf("roger-tls-proxy v%s\n", appVersion)
+			}
 			return
 		case "help", "--help", "-h":
 			fmt.Println("Użycie:")

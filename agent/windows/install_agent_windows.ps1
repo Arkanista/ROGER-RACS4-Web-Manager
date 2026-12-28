@@ -10,8 +10,14 @@ Write-Host "====================================================================
 Write-Host ""
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$AgentSrc = Join-Path (Split-Path -Parent $ScriptDir) "roger_agent.py"
-$ReqSrc = Join-Path (Split-Path -Parent $ScriptDir) "requirements.txt"
+$AgentSrc = Join-Path $ScriptDir "roger_agent.py"
+if (-not (Test-Path $AgentSrc)) {
+    $AgentSrc = Join-Path (Split-Path -Parent $ScriptDir) "roger_agent.py"
+}
+$ReqSrc = Join-Path $ScriptDir "requirements.txt"
+if (-not (Test-Path $ReqSrc)) {
+    $ReqSrc = Join-Path (Split-Path -Parent $ScriptDir) "requirements.txt"
+}
 $InstallDir = Join-Path $env:LOCALAPPDATA "RogerRUD2Agent"
 $StartupDir = [Environment]::GetFolderPath("Startup")
 $ShortcutPath = Join-Path $StartupDir "RogerRUD2Agent.lnk"

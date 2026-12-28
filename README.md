@@ -233,11 +233,11 @@ Roger RUD-2 działa na Windows jako standardowe urządzenie **USB HID** (nie wym
 5. Agent zostanie zainstalowany w `%LOCALAPPDATA%\RogerRUD2Agent` (z lokalnym `.venv` i skrótami `test_czytnika.bat` oraz `uruchom_konsola.bat`). Deinstalacja: `agent\windows\uninstall_agent_windows.bat`.
 
 #### Opcja B: Wersja przenośna bez instalatora (Portable)
-1. Wygeneruj gotowy ZIP (`./agent/windows/build_portable_zip.sh`) albo skopiuj zawartość `agent\windows-portable\` razem z `roger_agent.py` i `requirements.txt`.
+1. Pobierz gotowe archiwum `roger-rud2-agent-vX.Y.Z-windows-portable.zip` z [GitHub Releases](https://github.com/Arkanista/ROGER-RACS4-Web-Manager/releases/latest) (zawiera skompilowane **`roger-agent.exe`** — nie wymaga instalowania Pythona!) albo wygeneruj lokalnie `./agent/windows/build_portable_zip.sh`.
 2. Wypakuj folder np. do `C:\RogerRUD2Agent\`.
 3. Uruchom **`configure.bat`** (utworzy `agent_config.json` i `.agent_token`).
 4. *(Opcjonalnie)* sprawdź odczyt kart uruchamiając **`test_reader.bat`**.
-5. Uruchom **`start_agent.bat`** (przy pierwszym starcie utworzy lokalne `.venv` i zainstaluje `hidapi`, `websockets`, `requests`).
+5. Uruchom **`start_agent.bat`** — jeśli obok jest `roger-agent.exe`, zostanie uruchomiony bezpośrednio; w przeciwnym razie skrypt utworzy lokalne `.venv` i zainstaluje zależności z `requirements.txt`.
 6. Do cichego uruchamiania w tle użyj **`start_agent_background.vbs`** (skrót możesz wkleić do `Win+R` → `shell:startup`).
 
 #### Opcja C: Samodzielny plik `roger-agent.exe`
@@ -249,18 +249,135 @@ Pełny opis agenta znajduje się w [agent/README.md](agent/README.md).
 
 ## Szyfrowanie połączenia z PR Master (Proxy TLS 1.3 / mTLS na Windows)
 
-Domyślnie protokół TCP **Roger PR Master** (`64181`) przesyła dane (hasło operatora, numery kart, zdarzenia) **bez szyfrowania**. Aby zabezpieczyć ruch w sieci LAN, repozytorium zawiera lekkie proxy w Go (`proxy-tls/`), które działa na serwerze Windows równolegle z PR Masterem jako natywna usługa systemowa:
+Domyślnie protokół TCP **Roger PR Master** (`64181`) przesyła dane (hasło operatora, numery kart, zdarzenia) **bez szyfrowania**. Aby zabezpieczyć ruch w sieci LAN, repozytorium zawiera lekkie, bez-zależnościowe proxy napisane w Go (`proxy-tls/`), które działa na serwerze Windows równolegle z PR Masterem jako natywna usługa systemowa:
 
 ```
 [ROGER RACS4 Web Manager] ── TLS 1.3 + mTLS (64443) ──> [roger-tls-proxy.exe (Windows)] ── TCP 127.0.0.1:64181 ──> [Roger PR Master]
 ```
 
-1. Skompiluj binarki (`cd proxy-tls && ./build.sh`) — otrzymasz `roger-tls-proxy.exe` (Windows) oraz gotowy ZIP `roger-tls-proxy-windows.zip`.
-2. Na serwerze Windows uruchom jako Administrator **`install_proxy_windows.bat`** (lub przenośnie `start_proxy_portable.bat`).
-3. Instalator wygeneruje lokalne certyfikaty **ECDSA P-256** (`ca.crt`, `client.crt`, `client.key`), skonfiguruje Zaporę Windows i uruchomi usługę **`RogerTlsProxy`**.
-4. W panelu WWW otwórz **PR Master** w nagłówku, zmień port na `64443`, zaznacz **Włącz szyfrowanie TLS**, wgraj `ca.crt`, `client.crt`, `client.key`, kliknij **Testuj połączenie** i **Zapisz i połącz**.
+### Krok 1: Pobranie gotowej paczki (zalecane) lub kompilacja ze źródeł
 
-Szczegółowa instrukcja znajduje się w [proxy-tls/README.md](proxy-tls/README.md).
+- **Opcja zalecana (GitHub Releases):** pobierz gotowe archiwum `roger-tls-proxy-vX.Y.Z-windows-amd64.zip` ze strony [GitHub Releases](https://github.com/Arkanista/ROGER-RACS4-Web-Manager/releases/latest) (w razie potrzeby zweryfikuj sumę kontrolną w pliku `SHA256SUMS.txt`). Paczka zawiera gotowy plik `roger-tls-proxy.exe`, skrypty instalacyjne usługi Windows oraz tryb przenośny.
+- **Alternatywnie — kompilacja ze źródeł (Go 1.22+):**
+  ```bash
+  # Na Linux / macOS (tworzy binarki Windows + Linux oraz gotowy ZIP)
+  cd proxy-tls
+  chmod +x build.sh
+  ./build.sh
+  ```
+  Lub bezpośrednio na Windows (PowerShell):
+  ```powershell
+  cd proxy-tls
+  go build -trimpath -ldflags="-s -w" -o roger-tls-proxy.exe .
+  ```
+
+### Krok 2 (Opcja A): Instalacja jako natywna usługa Windows (`RogerTlsProxy`) — zalecane
+
+1. Skopiuj zawartość wypakowanej paczki `roger-tls-proxy-windows\` (albo plik `roger-tls-proxy.exe` wraz z zawartością `proxy-tls\windows\`) do jednego folderu na serwerze Windows, na którym działa **Roger PR Master**.
+2. Kliknij prawym przyciskiem myszy na **`install_proxy_windows.bat`** i wybierz **Uruchom jako administrator**.
+3. Odpowiedz na pytania kreatora (wciśnięcie `Enter` przyjmuje bezpieczną wartość domyślną):
+   - **Port nasłuchu szyfrowanego TLS** `[64443]` — port, na którym proxy wystawi szyfrowany kanał dla panelu WWW.
+   - **Lokalny adres Roger PR Master** `[127.0.0.1:64181]` — docelowy adres PR Mastera na tym samym serwerze Windows.
+   - **Dodatkowe IP/domena tego serwera Windows do certyfikatu (SAN)** — pozostaw puste, aby instalator wykrył adresy automatycznie, albo wpisz np. `192.168.1.100,prmaster.local`.
+   - **Dozwolone IP serwera panelu WWW (allowlista)** — opcjonalny filtr adresów źródłowych (np. `192.168.1.50`), lub `Enter` dla wszystkich.
+   - **Wymagać certyfikatu klienta mTLS?** `[t]` — zalecane `t` (wzajemne uwierzytelnianie certyfikatami obu stron).
+   - **Zablokować w Zaporze Windows zewnętrzny dostęp do jawnego portu `64181`?** `[n]` — zalecamy najpierw zostawić `n`, przetestować połączenie TLS w panelu WWW, a dopiero potem zablokować jawny port.
+4. Instalator automatycznie:
+   - skopiuje binarkę do `C:\Program Files\RogerTlsProxy\`,
+   - wygeneruje lokalne certyfikaty **ECDSA P-256** (`ca.crt`, `ca.key`, `server.crt`, `server.key`, `client.crt`, `client.key`) oraz plik `proxy_config.json`,
+   - otworzy w Zaporze Windows port szyfrowany (domyślnie TCP `64443`),
+   - zarejestruje i uruchomi natywną usługę **`RogerTlsProxy`** z automatycznym startem wraz z systemem oraz autorestartem po awarii,
+   - wypisze odcisk **SHA-256** certyfikatu serwera.
+
+**Zarządzanie usługą w PowerShell (Administrator):**
+```powershell
+# Sprawdzenie statusu
+Get-Service RogerTlsProxy
+
+# Restart usługi (np. po zmianie proxy_config.json)
+Restart-Service RogerTlsProxy
+
+# Podgląd ostatnich 50 linii logów
+Get-Content "C:\Program Files\RogerTlsProxy\roger-tls-proxy.log" -Tail 50
+
+# Podgląd odcisku SHA-256 certyfikatu serwera
+& "C:\Program Files\RogerTlsProxy\roger-tls-proxy.exe" fingerprint --cert "C:\Program Files\RogerTlsProxy\server.crt"
+```
+Aby odinstalować usługę i usunąć reguły Zapory Windows, uruchom **`uninstall_proxy_windows.bat`** jako Administrator (kreator zapyta dodatkowo, czy usunąć katalog z certyfikatami).
+
+### Krok 2 (Opcja B): Tryb przenośny bez instalatora (Portable)
+
+1. Wypakuj **`roger-tls-proxy.exe`** i **`start_proxy_portable.bat`** do wybranego folderu na serwerze Windows (np. `C:\RogerTlsProxy\`).
+2. Uruchom dwukrotnie **`start_proxy_portable.bat`**. Przy pierwszym starcie automatycznie wygeneruje certyfikaty oraz `proxy_config.json`, po czym uruchomi proxy w oknie konsoli.
+3. Przydatne komendy ręczne:
+   ```powershell
+   # Wersja programu (z commitem i datą buildu)
+   .\roger-tls-proxy.exe version
+
+   # Ręczna inicjalizacja z parametrami
+   .\roger-tls-proxy.exe init --dir . --listen "0.0.0.0:64443" --target "127.0.0.1:64181" --hosts "192.168.1.100" --allow "192.168.1.50"
+
+   # Uruchomienie z konkretnym plikiem konfiguracji
+   .\roger-tls-proxy.exe run --config .\proxy_config.json
+
+   # Odcisk SHA-256 certyfikatu serwera
+   .\roger-tls-proxy.exe fingerprint --cert .\server.crt
+   ```
+
+### Krok 3: Podłączenie szyfrowanego kanału w panelu WWW
+
+1. Zaloguj się do **ROGER RACS4 Web Manager** jako `ADMIN`.
+2. Kliknij segment **PR Master** w nagłówku (lub **Opcje → Konfiguruj PR Master**).
+3. Zmień port z `64181` na **`64443`**.
+4. Zaznacz **Włącz szyfrowanie TLS (proxy na serwerze Windows)**.
+5. Wgraj pliki wygenerowane w `C:\Program Files\RogerTlsProxy\` (lub w folderze portable):
+   - **`ca.crt`** — certyfikat lokalnego Urzędu Certyfikacji (CA),
+   - **`client.crt`** i **`client.key`** — certyfikat i klucz klienta dla mTLS (wymagane, gdy mTLS jest włączony),
+   - *(opcjonalnie)* wklej **Odcisk SHA-256** certyfikatu serwera (dodatkowe zabezpieczenie Certificate Pinning).
+6. Kliknij **Testuj połączenie** — oczekuj zielonego komunikatu z potwierdzeniem protokołu **`TLSv1.3`**.
+7. Kliknij **Zapisz i połącz** — przy segmencie PR Master w nagłówku pojawi się ikona zielonej kłódki potwierdzająca szyfrowanie.
+
+### Krok 4: Zabezpieczenie po wdrożeniu i rozwiązywanie problemów
+
+- **Ochrona kluczy prywatnych:** pliki `ca.key` oraz `server.key` muszą pozostać **wyłącznie** na serwerze Windows z uruchomionym proxy. Do panelu WWW kopiujesz wyłącznie `ca.crt`, `client.crt` i `client.key`.
+- **Zamknięcie jawnego portu `64181`:** po potwierdzeniu stabilnego działania TLS zablokuj zdalny dostęp do TCP `64181` w Zaporze Windows (lokalne połączenie `127.0.0.1:64181` na samym serwerze Windows nadal działa):
+  ```powershell
+  netsh advfirewall firewall add rule name="Roger PR Master Block Plain TCP 64181" dir=in action=block protocol=TCP localport=64181 remoteip=Any
+  ```
+- **Zmiana IP serwera WWW lub serwera Windows:** sprawdź listę `allowedIps` w `C:\Program Files\RogerTlsProxy\proxy_config.json` i zrestartuj usługę `RogerTlsProxy`. Jeśli zmienił się adres IP/domena samego serwera Windows, wygeneruj nowe certyfikaty:
+  ```powershell
+  & "C:\Program Files\RogerTlsProxy\roger-tls-proxy.exe" init --dir "C:\Program Files\RogerTlsProxy" --hosts "NOWE_IP,nowa-domena.local" --force
+  Restart-Service RogerTlsProxy
+  ```
+  Po regeneracji wgraj nowe `ca.crt`, `client.crt`, `client.key` (oraz zaktualizuj odcisk SHA-256) w panelu WWW.
+
+Szczegółowa dokumentacja techniczna znajduje się w [proxy-tls/README.md](proxy-tls/README.md).
+
+---
+
+## Gotowe binarki (GitHub Releases) i wersjonowanie
+
+Wszystkie komponenty projektu (`VERSION`, `package.json`, `web/server/package.json`, `web/client/package.json`, `proxy-tls/main.go`, `agent/roger_agent.py`) są spójnie wersjonowane według **SemVer**. Każde wypchnięcie tagu `v*` uruchamia pipeline **GitHub Actions** (`.github/workflows/release.yml`), który kompiluje binarki na natywnych runnerach, generuje sumy kontrolne `SHA256SUMS.txt` i publikuje je w [GitHub Releases](https://github.com/Arkanista/ROGER-RACS4-Web-Manager/releases):
+
+| Artefakt | Opis |
+| --- | --- |
+| `roger-tls-proxy-vX.Y.Z-windows-amd64.zip` | Proxy TLS 1.3 / mTLS na Windows (instalator usługi + tryb portable + `roger-tls-proxy.exe`) |
+| `roger-tls-proxy-vX.Y.Z-windows-amd64.exe` | Samodzielna binarka proxy TLS 1.3 (Windows x64) |
+| `roger-tls-proxy-vX.Y.Z-linux-amd64` / `-arm64` | Samodzielne binarki proxy TLS 1.3 (Linux x64 / ARM64) |
+| `roger-rud2-agent-vX.Y.Z-windows-portable.zip` | Agent czytnika USB RUD-2 dla Windows (wersja przenośna z `roger-agent.exe`, bez Pythona) |
+| `roger-rud2-agent-vX.Y.Z-windows-installer.zip` | Agent czytnika USB RUD-2 dla Windows (instalator + `roger-agent.exe`) |
+| `roger-rud2-agent-vX.Y.Z-windows-amd64.exe` | Samodzielna binarka agenta RUD-2 (Windows x64) |
+| `roger-rud2-agent-vX.Y.Z-linux.tar.gz` | Agent czytnika USB RUD-2 dla Linux (binarka + instalator `systemd`) |
+| `roger-rud2-agent-vX.Y.Z-linux-amd64` | Samodzielna binarka agenta RUD-2 (Linux x64) |
+| `roger-racs4-web-manager-vX.Y.Z-web.tar.gz` | Paczka produkcyjna panelu WWW (backend + zbudowany frontend) |
+| `SHA256SUMS.txt` | Sumy kontrolne SHA-256 wszystkich plików wydania |
+
+Aby przygotować i opublikować nową wersję wszystkich aplikacji naraz:
+```bash
+./scripts/bump-version.sh 1.1.0 --tag
+git push origin main --tags
+```
+Wersję uruchomionego serwera WWW można także sprawdzić przez endpoint `GET /api/health` oraz w stopce okna **Opcje programu**.
 
 ---
 

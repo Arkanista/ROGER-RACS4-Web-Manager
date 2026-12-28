@@ -18,6 +18,19 @@ import { initDb, cleanupOldRecords } from './db.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+function readAppVersion() {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8'));
+    if (pkg.version) return String(pkg.version).trim();
+  } catch (_) {}
+  try {
+    const ver = fs.readFileSync(path.join(__dirname, '../../VERSION'), 'utf8').trim();
+    if (ver) return ver;
+  } catch (_) {}
+  return '1.0.0';
+}
+const APP_VERSION = readAppVersion();
+
 // Inicjalizacja bazy danych SQLite i konta admin
 await initDb();
 await rogerClient.initRecentEvents();
@@ -211,7 +224,7 @@ rudReader.attachWebSocketServer(wss);
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`\n======================================================`);
-  console.log(`   ROGER RACS4 WEB MANAGER SERVER URUCHOMIONY`);
+  console.log(`   ROGER RACS4 WEB MANAGER v${APP_VERSION}`);
   console.log(`   Panel Web:     http://localhost:${PORT}`);
   console.log(`   Nasłuch:       http://0.0.0.0:${PORT}`);
   console.log(`   Serwer Roger:  ${config.rogerHost ? `${config.rogerHost}:${config.rogerPort}` : '(nie skonfigurowano)'}`);

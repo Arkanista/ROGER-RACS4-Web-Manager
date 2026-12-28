@@ -651,6 +651,7 @@ export default function SettingsModal({ isOpen, onClose, onOpenPrMasterConfig })
               </span>
             ) : (
               <span style={{ color: 'var(--text-dim)' }}>
+                {systemStatus?.appVersion ? `ROGER RACS4 Web Manager v${systemStatus.appVersion} • ` : ''}
                 Ostatnie sprawdzenie: {systemStatus?.checkedAt ? new Date(systemStatus.checkedAt).toLocaleTimeString('pl-PL') : '—'}
               </span>
             )}

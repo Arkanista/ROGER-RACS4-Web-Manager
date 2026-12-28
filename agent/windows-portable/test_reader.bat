@@ -3,6 +3,12 @@ chcp 65001 >nul
 title Test lokalny czytnika USB Roger RUD-2
 cd /d "%~dp0"
 
+if exist "%~dp0roger-agent.exe" (
+  "%~dp0roger-agent.exe" --test-reader
+  pause
+  exit /b %ERRORLEVEL%
+)
+
 set "AGENT_PY=%~dp0roger_agent.py"
 if not exist "%AGENT_PY%" set "AGENT_PY=%~dp0..\roger_agent.py"
 set "REQ_FILE=%~dp0requirements.txt"
