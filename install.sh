@@ -49,12 +49,20 @@ SERVER_HOST="${SERVER_HOST:-$DEFAULT_DOMAIN}"
 
 read -r -p "Port aplikacji Node.js [3005]: " WEB_PORT
 WEB_PORT="${WEB_PORT:-3005}"
+if ! [[ "$WEB_PORT" =~ ^[0-9]+$ ]]; then
+  echo -e "${YELLOW}[UWAGA] Nieprawidłowy port aplikacji — ustawiam domyślny: 3005.${NC}"
+  WEB_PORT="3005"
+fi
 
 echo ""
 echo -e "${YELLOW}--- Konfiguracja połączenia z Roger PR Master ---${NC}"
 read -r -p "Adres IP serwera Roger PR Master (np. 192.168.1.100): " ROGER_HOST
 read -r -p "Port TCP protokołu Remote Monitor [64181]: " ROGER_PORT
 ROGER_PORT="${ROGER_PORT:-64181}"
+if ! [[ "$ROGER_PORT" =~ ^[0-9]+$ ]]; then
+  echo -e "${YELLOW}[UWAGA] Nieprawidłowy port PR Master — ustawiam domyślny: 64181.${NC}"
+  ROGER_PORT="64181"
+fi
 read -r -p "Login operatora PR Master [ADMIN]: " ROGER_USER
 ROGER_USER="${ROGER_USER:-ADMIN}"
 read -r -s -p "Hasło operatora PR Master: " ROGER_PASS
@@ -66,21 +74,48 @@ read -r -s -p "Początkowe hasło dla konta 'admin' (Enter = wygeneruj losowe): 
 echo ""
 GENERATED_ADMIN_PASS=false
 if [ -z "$ADMIN_PASS" ]; then
-  ADMIN_PASS="$(openssl rand -base64 15 | tr -d '=+/' | cut -c1-16)"
   GENERATED_ADMIN_PASS=true
 fi
 
-read -r -p "Wygenerować token AGENT_TOKEN do zabezpieczenia czytnika USB RUD-2? (t/n) [t]: " GEN_TOKEN_ANS
-GEN_TOKEN_ANS="${GEN_TOKEN_ANS:-t}"
-AGENT_TOKEN=""
-if [[ "$GEN_TOKEN_ANS" =~ ^[tTyY]$ ]]; then
-  AGENT_TOKEN="$(openssl rand -hex 32)"
+EXISTING_AGENT_TOKEN=""
+if [ -f "$ENV_FILE" ]; then
+  EXISTING_AGENT_TOKEN="$(grep -E '^AGENT_TOKEN=' "$ENV_FILE" | tail -n 1 | cut -d= -f2- || true)"
+fi
+
+GEN_TOKEN_ANS="t"
+KEEP_EXISTING_TOKEN=false
+if [ -n "$EXISTING_AGENT_TOKEN" ]; then
+  read -r -p "Wykryto istniejący AGENT_TOKEN. Zachować go? (t/n) [t]: " KEEP_ANS
+  KEEP_ANS="${KEEP_ANS:-t}"
+  if [[ "$KEEP_ANS" =~ ^[tTyY]$ ]]; then
+    KEEP_EXISTING_TOKEN=true
+  else
+    read -r -p "Wygenerować nowy token AGENT_TOKEN? (t/n) [t]: " GEN_TOKEN_ANS
+    GEN_TOKEN_ANS="${GEN_TOKEN_ANS:-t}"
+  fi
+else
+  read -r -p "Wygenerować token AGENT_TOKEN do zabezpieczenia czytnika USB RUD-2? (t/n) [t]: " GEN_TOKEN_ANS
+  GEN_TOKEN_ANS="${GEN_TOKEN_ANS:-t}"
 fi
 
 # 2. Instalacja pakietów systemowych i Node.js 22 LTS
 echo -e "\n${YELLOW}[1/6] Instalacja pakietów systemowych (curl, nginx, openssl)...${NC}"
 apt-get update -y
 apt-get install -y curl ca-certificates gnupg nginx openssl
+
+# Generowanie sekretów dopiero po zainstalowaniu openssl
+if [ "$GENERATED_ADMIN_PASS" = true ]; then
+  ADMIN_PASS="$(openssl rand -base64 15 | tr -d '=+/' | cut -c1-16)"
+fi
+
+AGENT_TOKEN=""
+GENERATED_NEW_TOKEN=false
+if [ "$KEEP_EXISTING_TOKEN" = true ]; then
+  AGENT_TOKEN="$EXISTING_AGENT_TOKEN"
+elif [[ "$GEN_TOKEN_ANS" =~ ^[tTyY]$ ]]; then
+  AGENT_TOKEN="$(openssl rand -hex 32)"
+  GENERATED_NEW_TOKEN=true
+fi
 
 NODE_MAJOR=0
 if command -v node >/dev/null 2>&1; then
@@ -97,16 +132,19 @@ fi
 # 3. Kopiowanie aplikacji do katalogu docelowego
 echo -e "\n${YELLOW}[3/6] Kopiowanie plików aplikacji do ${INSTALL_DIR}...${NC}"
 mkdir -p "${INSTALL_DIR}"
+TAR_EXCLUDES=(
+  --exclude='node_modules'
+  --exclude='.git'
+  --exclude='web/server/config.json'
+  --exclude='web/server/data'
+  --exclude='web/server/uploads'
+  --exclude='*.sqlite*'
+)
+if [ -f "${SRC_DIR}/web/client/package.json" ]; then
+  TAR_EXCLUDES+=(--exclude='web/client/dist')
+fi
 if [ "$(realpath "$SRC_DIR")" != "$(realpath "$INSTALL_DIR")" ]; then
-  tar -C "$SRC_DIR" \
-    --exclude='node_modules' \
-    --exclude='web/client/dist' \
-    --exclude='.git' \
-    --exclude='web/server/config.json' \
-    --exclude='web/server/data' \
-    --exclude='web/server/uploads' \
-    --exclude='*.sqlite*' \
-    -cf - . | tar -C "$INSTALL_DIR" -xf -
+  tar -C "$SRC_DIR" "${TAR_EXCLUDES[@]}" -cf - . | tar -C "$INSTALL_DIR" -xf -
 fi
 
 mkdir -p "${INSTALL_DIR}/web/server/data" "${INSTALL_DIR}/web/server/uploads/avatars"
@@ -149,10 +187,17 @@ umask 077
 chmod 600 "$ENV_FILE"
 umask 022
 
-# 4. Instalacja zależności i budowanie frontendu
-echo -e "\n${YELLOW}[4/6] Instalacja zależności npm i budowanie frontendu...${NC}"
+# 4. Instalacja zależności i budowanie frontendu (lub użycie gotowego buildu z paczki Release)
+echo -e "\n${YELLOW}[4/6] Instalacja zależności npm i przygotowanie frontendu...${NC}"
 (cd "${INSTALL_DIR}/web/server" && npm install --omit=dev --no-audit --no-fund)
-(cd "${INSTALL_DIR}/web/client" && npm install --no-audit --no-fund && npm run build)
+if [ -f "${INSTALL_DIR}/web/client/package.json" ]; then
+  (cd "${INSTALL_DIR}/web/client" && npm install --no-audit --no-fund && npm run build)
+elif [ -f "${INSTALL_DIR}/web/client/dist/index.html" ]; then
+  echo -e "${GREEN}[OK] Wykryto gotowy build frontendu w web/client/dist (paczka Release) — pomijam kompilację Vite.${NC}"
+else
+  echo -e "${RED}[BŁĄD] Brak źródeł frontendu (web/client/package.json) oraz gotowego buildu (web/client/dist/index.html).${NC}"
+  exit 1
+fi
 
 # 5. Konfiguracja SSL i Nginx
 echo -e "\n${YELLOW}[5/6] Konfiguracja Nginx (HTTPS, WebSocket, SSE)...${NC}"
@@ -172,17 +217,24 @@ else
   fi
 fi
 
+LISTEN_80_V6=""
+LISTEN_443_V6=""
+if [ -f /proc/net/if_inet6 ]; then
+  LISTEN_80_V6="    listen [::]:80;"
+  LISTEN_443_V6="    listen [::]:443 ssl;"
+fi
+
 cat > "$NGINX_SITE" << EOF
 server {
     listen 80;
-    listen [::]:80;
+${LISTEN_80_V6}
     server_name ${SERVER_HOST} _;
     return 301 https://\$host\$request_uri;
 }
 
 server {
     listen 443 ssl;
-    listen [::]:443 ssl;
+${LISTEN_443_V6}
     server_name ${SERVER_HOST} _;
 
     ssl_certificate ${CERT_PATH};
@@ -239,6 +291,7 @@ nginx -t
 
 # 6. Konfiguracja usługi systemd
 echo -e "\n${YELLOW}[6/6] Rejestracja i uruchamianie usługi ${SERVICE_NAME}...${NC}"
+NODE_BIN="$(command -v node)"
 cat > "$SERVICE_FILE" << EOF
 [Unit]
 Description=ROGER RACS4 Web Manager
@@ -249,7 +302,7 @@ Wants=network-online.target
 Type=simple
 WorkingDirectory=${INSTALL_DIR}/web/server
 EnvironmentFile=-${ENV_FILE}
-ExecStart=/usr/bin/node index.js
+ExecStart=${NODE_BIN} index.js
 Restart=always
 RestartSec=3
 StandardOutput=journal
@@ -283,9 +336,11 @@ if systemctl is-active --quiet "${SERVICE_NAME}"; then
   if [ "$GENERATED_ADMIN_PASS" = true ]; then
     echo -e "${YELLOW}   Hasło tymczasowe: ${ADMIN_PASS}  (zapisz i zmień po zalogowaniu!)${NC}"
   fi
-  if [ -n "$AGENT_TOKEN" ]; then
+  if [ "$GENERATED_NEW_TOKEN" = true ] && [ -n "$AGENT_TOKEN" ]; then
     echo -e "${YELLOW}   AGENT_TOKEN:     ${AGENT_TOKEN}${NC}"
     echo -e "   (wprowadź ten token podczas instalacji agenta czytnika RUD-2)"
+  elif [ "$KEEP_EXISTING_TOKEN" = true ]; then
+    echo -e "${GREEN}   AGENT_TOKEN:     zachowano dotychczasowy z ${ENV_FILE}${NC}"
   fi
   echo -e "${GREEN}   Logi usługi:     journalctl -u ${SERVICE_NAME} -f${NC}"
   echo -e "${GREEN}======================================================================${NC}\n"

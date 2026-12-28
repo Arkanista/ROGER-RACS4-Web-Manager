@@ -86,14 +86,22 @@ function do_install() {
         else
             read -r -p "Podaj adres serwera panelu (np. https://roger.twojadomena.pl): " SERVER_BASE
             SERVER_BASE="${SERVER_BASE%/}"
+            SERVER_BASE="${SERVER_BASE%/ws/reader-agent}"
+            SERVER_BASE="${SERVER_BASE%/}"
             if [ -z "$SERVER_BASE" ]; then
                 SERVER_BASE="https://roger.twojadomena.pl"
             fi
-            WS_BASE="${SERVER_BASE/https:\/\//wss://}"
+            if [[ ! "$SERVER_BASE" =~ ^(https?|wss?):// ]]; then
+                SERVER_BASE="https://${SERVER_BASE}"
+            fi
+            HTTP_BASE="${SERVER_BASE/wss:\/\//https://}"
+            HTTP_BASE="${HTTP_BASE/ws:\/\//http://}"
+            WS_BASE="${HTTP_BASE/https:\/\//wss://}"
             WS_BASE="${WS_BASE/http:\/\//ws://}"
 
             read -r -p "Nazwa tego stanowiska [Stanowisko 1]: " WS_NAME
             WS_NAME="${WS_NAME:-Stanowisko 1}"
+            WS_NAME_ESC="$(printf '%s' "$WS_NAME" | sed 's/\\/\\\\/g; s/"/\\"/g')"
 
             read -r -p "Weryfikować certyfikat SSL? (t/n) [t]: " VERIFY_SSL_ANS
             if [[ "$VERIFY_SSL_ANS" =~ ^[nN]$ ]]; then
@@ -114,8 +122,8 @@ function do_install() {
             cat > "${INSTALL_DIR}/agent_config.json" << CONF
 {
   "serverUrl": "${WS_BASE}/ws/reader-agent",
-  "serverFallbackHttp": "${SERVER_BASE}/api/reader/push-card",
-  "workstationName": "${WS_NAME}",
+  "serverFallbackHttp": "${HTTP_BASE}/api/reader/push-card",
+  "workstationName": "${WS_NAME_ESC}",
   "verifySsl": ${VERIFY_SSL_JSON},
   "device": "auto",
   "alwaysListen": true
