@@ -17,6 +17,18 @@
 
 ---
 
+## Dlaczego powstał ten projekt?
+
+Powód jest prosty: fabryczny **Roger Remote Monitor** jest po prostu tragicznym oprogramowaniem do codziennej pracy. To przestarzała, toporna aplikacja desktopowa przywiązana wyłącznie do Windows, z nieergonomicznym interfejsem rodem sprzed dwóch dekad, bez sensownej wyszukiwarki, bez sprawdzania duplikatów kart na żywo, bez wygodnego eksportu i filtrowania historii, bez dostępu z przeglądarki czy z innych systemów (Linux / macOS) oraz bez współczesnych zabezpieczeń takich jak **2FA** czy **Passkey**.
+
+**ROGER RACS4 Web Manager** powstał po to, aby całkowicie zastąpić Remote Monitor w codziennej administracji:
+- działa w dowolnej przeglądarce — niezależnie od systemu operacyjnego,
+- komunikuje się bezpośrednio z serwerem **PR Master** przez ten sam protokół TCP,
+- pozwala szybko i bez błędów zarządzać użytkownikami oraz kartami (także z fizycznego czytnika USB **RUD-2**),
+- daje czytelny podgląd zdarzeń na żywo (SSE), trwałą historię w SQLite, dziennik audytu oraz role i nowoczesne uwierzytelnianie (2FA TOTP + Passkey/FIDO2).
+
+---
+
 ## Najważniejsze funkcje
 
 - **Konfigurator połączenia z Roger PR Master w panelu WWW:**
