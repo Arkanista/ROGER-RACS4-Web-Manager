@@ -84,6 +84,15 @@ begin
   Result := R;
 end;
 
+function SaveUtf8Text(const FileName, Content: String): Boolean;
+var
+  Lines: TArrayOfString;
+begin
+  SetArrayLength(Lines, 1);
+  Lines[0] := Content;
+  Result := SaveStringsToUTF8File(FileName, Lines, False);
+end;
+
 function RunHidden(const FileName, Params: String): Integer;
 var
   ResultCode: Integer;
@@ -149,7 +158,7 @@ begin
     if FileExists(CfgPath) and (Lowercase(RawUrl) = 'https://roger.twojadomena.pl') then
     begin
       if AgentToken <> '' then
-        SaveStringToFile(TokPath, AgentToken, False);
+        SaveUtf8Text(TokPath, AgentToken);
       Exit;
     end;
 
@@ -204,10 +213,10 @@ begin
       '  "workstationName": "' + EscapeJson(StationName) + '",' + #13#10 +
       '  "verifySsl": ' + VerifyStr + #13#10 +
       '}' + #13#10;
-    SaveStringToUTF8File(CfgPath, JsonText, False);
+    SaveUtf8Text(CfgPath, JsonText);
 
     if AgentToken <> '' then
-      SaveStringToUTF8File(TokPath, AgentToken, False);
+      SaveUtf8Text(TokPath, AgentToken);
   end;
 end;
 
