@@ -599,9 +599,21 @@ export default function SettingsModal({ isOpen, onClose, onOpenPrMasterConfig })
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px', fontSize: '0.78rem' }}>
                   <div style={{ background: 'rgba(30, 41, 59, 0.5)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '9px 11px' }}>
                     <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>Roger PR Master</div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '3px', fontWeight: 700, color: systemStatus?.roger?.ready ? '#34d399' : '#f87171' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '3px', fontWeight: 700, color: systemStatus?.roger?.ready ? '#34d399' : '#f87171', flexWrap: 'wrap' }}>
                       <span className={`status-dot ${systemStatus?.roger?.ready ? 'online' : 'offline'}`} style={{ width: '7px', height: '7px' }} />
                       <span>{systemStatus?.roger?.ready ? 'Połączony' : 'Rozłączony'}</span>
+                      {systemStatus?.roger?.tlsEnabled && (
+                        <span style={{
+                          fontSize: '0.64rem',
+                          padding: '1px 5px',
+                          borderRadius: '4px',
+                          background: 'rgba(16, 185, 129, 0.16)',
+                          border: '1px solid rgba(16, 185, 129, 0.35)',
+                          color: '#34d399'
+                        }}>
+                          {systemStatus.roger.tlsProtocol || 'TLS'}
+                        </span>
+                      )}
                     </div>
                   </div>
                   <div style={{ background: 'rgba(30, 41, 59, 0.5)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '9px 11px' }}>

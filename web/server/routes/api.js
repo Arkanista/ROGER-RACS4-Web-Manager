@@ -391,7 +391,9 @@ router.get('/status', authenticateToken, (req, res) => {
     connected: rogerClient.isConnected,
     ready: rogerClient.isLoggedIn,
     host: rogerClient.host,
-    port: rogerClient.port
+    port: rogerClient.port,
+    tlsEnabled: Boolean(rogerClient.tlsEnabled),
+    tlsProtocol: rogerClient.tlsProtocol || null
   });
 });
 
@@ -1046,12 +1048,33 @@ router.post('/settings/cleanup', authenticateToken, requireRole(['ADMIN']), asyn
 // ==============================================================================
 
 const PRMASTER_CONFIG_PATH = path.join(SERVER_ROOT, 'config.json');
+const PRMASTER_TLS_DIR = path.join(SERVER_ROOT, 'data', 'prmaster-tls');
+const PRMASTER_CA_FILE = path.join(PRMASTER_TLS_DIR, 'ca.crt');
+const PRMASTER_CLIENT_CERT_FILE = path.join(PRMASTER_TLS_DIR, 'client.crt');
+const PRMASTER_CLIENT_KEY_FILE = path.join(PRMASTER_TLS_DIR, 'client.key');
 
-function validatePrMasterInput({ host, port, username, password }) {
+function isValidCertPem(pem) {
+  return typeof pem === 'string' && pem.includes('-----BEGIN CERTIFICATE-----') && pem.includes('-----END CERTIFICATE-----');
+}
+
+function isValidKeyPem(pem) {
+  return typeof pem === 'string' && /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/.test(pem) && /-----END [A-Z0-9 ]*PRIVATE KEY-----/.test(pem);
+}
+
+function ensureTlsDir() {
+  if (!fs.existsSync(PRMASTER_TLS_DIR)) {
+    fs.mkdirSync(PRMASTER_TLS_DIR, { recursive: true, mode: 0o700 });
+  }
+  try { fs.chmodSync(PRMASTER_TLS_DIR, 0o700); } catch (_) {}
+}
+
+function validatePrMasterInput({ host, port, username, password, tlsServerName, tlsFingerprint }) {
   const cleanHost = String(host || '').trim();
   const cleanPort = parseInt(port, 10);
   const cleanUser = String(username || '').trim();
   const hasNewPassword = typeof password === 'string' && password.length > 0;
+  const cleanServerName = String(tlsServerName || '').trim();
+  const cleanFingerprint = String(tlsFingerprint || '').trim();
 
   if (!cleanHost || cleanHost.length > 253 || /[\r\n\s]/.test(cleanHost)) {
     return { error: 'Podaj poprawny adres IP lub nazwę hosta serwera PR Master.' };
@@ -1065,17 +1088,37 @@ function validatePrMasterInput({ host, port, username, password }) {
   if (hasNewPassword && (password.length > 128 || /[\r\n]/.test(password))) {
     return { error: 'Hasło operatora zawiera niedozwolone znaki lub jest zbyt długie.' };
   }
-  return { cleanHost, cleanPort, cleanUser, hasNewPassword };
+  if (cleanServerName && (cleanServerName.length > 253 || /[\r\n\s]/.test(cleanServerName))) {
+    return { error: 'Nieprawidłowa nazwa hosta TLS (SNI).' };
+  }
+  if (cleanFingerprint) {
+    const hexOnly = cleanFingerprint.replace(/[^a-fA-F0-9]/g, '');
+    if (hexOnly.length !== 64) {
+      return { error: 'Odcisk SHA-256 certyfikatu serwera musi mieć dokładnie 64 znaki szesnastkowe (HEX).' };
+    }
+  }
+  return { cleanHost, cleanPort, cleanUser, hasNewPassword, cleanServerName, cleanFingerprint };
 }
 
 router.get('/prmaster-config', authenticateToken, requireRole(['ADMIN']), (req, res) => {
+  const caPath = rogerClient.tlsCaPath || PRMASTER_CA_FILE;
+  const certPath = rogerClient.tlsClientCertPath || PRMASTER_CLIENT_CERT_FILE;
+  const keyPath = rogerClient.tlsClientKeyPath || PRMASTER_CLIENT_KEY_FILE;
   res.json({
     host: rogerClient.host || '',
     port: rogerClient.port || 64181,
     username: rogerClient.username || 'ADMIN',
     hasPassword: Boolean(rogerClient.password),
     connected: Boolean(rogerClient.isConnected),
-    ready: Boolean(rogerClient.isLoggedIn)
+    ready: Boolean(rogerClient.isLoggedIn),
+    tlsEnabled: Boolean(rogerClient.tlsEnabled),
+    tlsServerName: rogerClient.tlsServerName || '',
+    tlsFingerprint: rogerClient.tlsFingerprint || '',
+    tlsRejectUnauthorized: rogerClient.tlsRejectUnauthorized !== false,
+    tlsProtocol: rogerClient.tlsProtocol || null,
+    hasCaCert: Boolean(caPath && fs.existsSync(caPath)),
+    hasClientCert: Boolean(certPath && fs.existsSync(certPath)),
+    hasClientKey: Boolean(keyPath && fs.existsSync(keyPath))
   });
 });
 
@@ -1090,12 +1133,36 @@ router.post('/prmaster-config/test', authenticateToken, requireRole(['ADMIN']), 
       ? body.password
       : (body.useSavedPassword === false ? '' : (rogerClient.password || ''));
 
+    const caPem = body.clearCaCert ? '' : String(body.caCertPem || '').trim();
+    const clientCertPem = body.clearClientCert ? '' : String(body.clientCertPem || '').trim();
+    const clientKeyPem = body.clearClientCert ? '' : String(body.clientKeyPem || '').trim();
+
+    if (caPem && !isValidCertPem(caPem)) {
+      return res.status(400).json({ success: false, error: 'Nieprawidłowy format certyfikatu CA (wymagany PEM).' });
+    }
+    if (clientCertPem && !isValidCertPem(clientCertPem)) {
+      return res.status(400).json({ success: false, error: 'Nieprawidłowy format certyfikatu klienta mTLS (wymagany PEM).' });
+    }
+    if (clientKeyPem && !isValidKeyPem(clientKeyPem)) {
+      return res.status(400).json({ success: false, error: 'Nieprawidłowy format klucza prywatnego klienta mTLS (wymagany PEM).' });
+    }
+
     const result = await testPrMasterConnection({
       host: validated.cleanHost,
       port: validated.cleanPort,
       username: validated.cleanUser,
       password: passwordToTest,
-      timeoutMs: 6000
+      timeoutMs: 6000,
+      tlsEnabled: Boolean(body.tlsEnabled),
+      tlsServerName: validated.cleanServerName,
+      tlsFingerprint: validated.cleanFingerprint,
+      tlsRejectUnauthorized: body.tlsRejectUnauthorized !== false,
+      tlsCaPath: body.clearCaCert ? '' : (rogerClient.tlsCaPath || PRMASTER_CA_FILE),
+      tlsClientCertPath: body.clearClientCert ? '' : (rogerClient.tlsClientCertPath || PRMASTER_CLIENT_CERT_FILE),
+      tlsClientKeyPath: body.clearClientCert ? '' : (rogerClient.tlsClientKeyPath || PRMASTER_CLIENT_KEY_FILE),
+      caPem,
+      clientCertPem,
+      clientKeyPem
     });
 
     if (result.success) {
@@ -1115,7 +1182,57 @@ router.post('/prmaster-config', authenticateToken, requireRole(['ADMIN']), async
       return res.status(400).json({ error: validated.error });
     }
 
+    const caPem = String(body.caCertPem || '').trim();
+    const clientCertPem = String(body.clientCertPem || '').trim();
+    const clientKeyPem = String(body.clientKeyPem || '').trim();
+
+    if (caPem && !isValidCertPem(caPem)) {
+      return res.status(400).json({ error: 'Nieprawidłowy format certyfikatu CA (wymagany format PEM).' });
+    }
+    if (clientCertPem && !isValidCertPem(clientCertPem)) {
+      return res.status(400).json({ error: 'Nieprawidłowy format certyfikatu klienta mTLS (wymagany format PEM).' });
+    }
+    if (clientKeyPem && !isValidKeyPem(clientKeyPem)) {
+      return res.status(400).json({ error: 'Nieprawidłowy format klucza prywatnego klienta mTLS (wymagany format PEM).' });
+    }
+
+    let nextCaPath = rogerClient.tlsCaPath || '';
+    let nextClientCertPath = rogerClient.tlsClientCertPath || '';
+    let nextClientKeyPath = rogerClient.tlsClientKeyPath || '';
+
+    if (body.clearCaCert) {
+      try { if (fs.existsSync(PRMASTER_CA_FILE)) fs.unlinkSync(PRMASTER_CA_FILE); } catch (_) {}
+      nextCaPath = '';
+    } else if (caPem) {
+      ensureTlsDir();
+      fs.writeFileSync(PRMASTER_CA_FILE, caPem + '\n', { mode: 0o600 });
+      try { fs.chmodSync(PRMASTER_CA_FILE, 0o600); } catch (_) {}
+      nextCaPath = PRMASTER_CA_FILE;
+    }
+
+    if (body.clearClientCert) {
+      try { if (fs.existsSync(PRMASTER_CLIENT_CERT_FILE)) fs.unlinkSync(PRMASTER_CLIENT_CERT_FILE); } catch (_) {}
+      try { if (fs.existsSync(PRMASTER_CLIENT_KEY_FILE)) fs.unlinkSync(PRMASTER_CLIENT_KEY_FILE); } catch (_) {}
+      nextClientCertPath = '';
+      nextClientKeyPath = '';
+    } else {
+      if (clientCertPem) {
+        ensureTlsDir();
+        fs.writeFileSync(PRMASTER_CLIENT_CERT_FILE, clientCertPem + '\n', { mode: 0o600 });
+        try { fs.chmodSync(PRMASTER_CLIENT_CERT_FILE, 0o600); } catch (_) {}
+        nextClientCertPath = PRMASTER_CLIENT_CERT_FILE;
+      }
+      if (clientKeyPem) {
+        ensureTlsDir();
+        fs.writeFileSync(PRMASTER_CLIENT_KEY_FILE, clientKeyPem + '\n', { mode: 0o600 });
+        try { fs.chmodSync(PRMASTER_CLIENT_KEY_FILE, 0o600); } catch (_) {}
+        nextClientKeyPath = PRMASTER_CLIENT_KEY_FILE;
+      }
+    }
+
     const nextPassword = validated.hasNewPassword ? body.password : (rogerClient.password || '');
+    const nextTlsEnabled = Boolean(body.tlsEnabled);
+    const nextRejectUnauthorized = body.tlsRejectUnauthorized !== false;
 
     let existingCfg = { webPort: 3005 };
     if (fs.existsSync(PRMASTER_CONFIG_PATH)) {
@@ -1129,7 +1246,14 @@ router.post('/prmaster-config', authenticateToken, requireRole(['ADMIN']), async
       rogerHost: validated.cleanHost,
       rogerPort: validated.cleanPort,
       username: validated.cleanUser,
-      password: nextPassword
+      password: nextPassword,
+      tlsEnabled: nextTlsEnabled,
+      tlsServerName: validated.cleanServerName,
+      tlsFingerprint: validated.cleanFingerprint,
+      tlsRejectUnauthorized: nextRejectUnauthorized,
+      tlsCaPath: nextCaPath,
+      tlsClientCertPath: nextClientCertPath,
+      tlsClientKeyPath: nextClientKeyPath
     };
 
     fs.writeFileSync(PRMASTER_CONFIG_PATH, JSON.stringify(nextCfg, null, 2) + '\n', { mode: 0o600 });
@@ -1139,26 +1263,50 @@ router.post('/prmaster-config', authenticateToken, requireRole(['ADMIN']), async
       host: validated.cleanHost,
       port: validated.cleanPort,
       username: validated.cleanUser,
-      password: nextPassword
+      password: nextPassword,
+      tlsEnabled: nextTlsEnabled,
+      tlsServerName: validated.cleanServerName,
+      tlsFingerprint: validated.cleanFingerprint,
+      tlsRejectUnauthorized: nextRejectUnauthorized,
+      tlsCaPath: nextCaPath,
+      tlsClientCertPath: nextClientCertPath,
+      tlsClientKeyPath: nextClientKeyPath
     });
 
     const ip = cleanIp(req.ip || req.socket?.remoteAddress || '');
     await logAudit(
       'PRMASTER_CONFIG_UPDATED',
       `${validated.cleanHost}:${validated.cleanPort}`,
-      { host: validated.cleanHost, port: validated.cleanPort, username: validated.cleanUser, passwordChanged: validated.hasNewPassword },
+      {
+        host: validated.cleanHost,
+        port: validated.cleanPort,
+        username: validated.cleanUser,
+        passwordChanged: validated.hasNewPassword,
+        tlsEnabled: nextTlsEnabled,
+        hasCaCert: Boolean(nextCaPath && fs.existsSync(nextCaPath)),
+        hasClientCert: Boolean(nextClientCertPath && fs.existsSync(nextClientCertPath))
+      },
       req.user?.username || 'admin',
       ip
     );
 
     res.json({
       success: true,
-      message: 'Konfiguracja PR Master została zapisana. Trwa nawiązywanie połączenia...',
+      message: nextTlsEnabled
+        ? 'Konfiguracja PR Master (TLS/mTLS) została zapisana. Trwa nawiązywanie szyfrowanego połączenia...'
+        : 'Konfiguracja PR Master została zapisana. Trwa nawiązywanie połączenia...',
       config: {
         host: validated.cleanHost,
         port: validated.cleanPort,
         username: validated.cleanUser,
-        hasPassword: Boolean(nextPassword)
+        hasPassword: Boolean(nextPassword),
+        tlsEnabled: nextTlsEnabled,
+        tlsServerName: validated.cleanServerName,
+        tlsFingerprint: validated.cleanFingerprint,
+        tlsRejectUnauthorized: nextRejectUnauthorized,
+        hasCaCert: Boolean(nextCaPath && fs.existsSync(nextCaPath)),
+        hasClientCert: Boolean(nextClientCertPath && fs.existsSync(nextClientCertPath)),
+        hasClientKey: Boolean(nextClientKeyPath && fs.existsSync(nextClientKeyPath))
       }
     });
   } catch (err) {
@@ -1294,7 +1442,9 @@ router.get('/system-status', authenticateToken, requireRole(['ADMIN']), async (r
         connected: Boolean(rogerClient.isConnected),
         ready: Boolean(rogerClient.isLoggedIn),
         host: rogerClient.host || '',
-        port: rogerClient.port || 64181
+        port: rogerClient.port || 64181,
+        tlsEnabled: Boolean(rogerClient.tlsEnabled),
+        tlsProtocol: rogerClient.tlsProtocol || null
       },
       reader: rudReader.getStatus(),
       checkedAt: new Date().toISOString()

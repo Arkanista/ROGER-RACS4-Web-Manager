@@ -28,7 +28,14 @@ let config = {
   rogerHost: '',
   rogerPort: 64181,
   username: 'ADMIN',
-  password: ''
+  password: '',
+  tlsEnabled: false,
+  tlsServerName: '',
+  tlsFingerprint: '',
+  tlsRejectUnauthorized: true,
+  tlsCaPath: '',
+  tlsClientCertPath: '',
+  tlsClientKeyPath: ''
 };
 
 const configPath = path.join(__dirname, 'config.json');
@@ -49,12 +56,30 @@ if (process.env.ROGER_USERNAME) config.username = String(process.env.ROGER_USERN
 if (process.env.ROGER_PASSWORD !== undefined && process.env.ROGER_PASSWORD !== '') {
   config.password = String(process.env.ROGER_PASSWORD);
 }
+if (process.env.ROGER_TLS_ENABLED !== undefined) {
+  config.tlsEnabled = /^(1|true|yes)$/i.test(String(process.env.ROGER_TLS_ENABLED).trim());
+}
+if (process.env.ROGER_TLS_SERVERNAME) config.tlsServerName = String(process.env.ROGER_TLS_SERVERNAME).trim();
+if (process.env.ROGER_TLS_FINGERPRINT) config.tlsFingerprint = String(process.env.ROGER_TLS_FINGERPRINT).trim();
+if (process.env.ROGER_TLS_REJECT_UNAUTHORIZED !== undefined) {
+  config.tlsRejectUnauthorized = !/^(0|false|no)$/i.test(String(process.env.ROGER_TLS_REJECT_UNAUTHORIZED).trim());
+}
+if (process.env.ROGER_TLS_CA_PATH) config.tlsCaPath = String(process.env.ROGER_TLS_CA_PATH).trim();
+if (process.env.ROGER_TLS_CLIENT_CERT_PATH) config.tlsClientCertPath = String(process.env.ROGER_TLS_CLIENT_CERT_PATH).trim();
+if (process.env.ROGER_TLS_CLIENT_KEY_PATH) config.tlsClientKeyPath = String(process.env.ROGER_TLS_CLIENT_KEY_PATH).trim();
 
 // Konfiguracja klienta Roger
 rogerClient.host = config.rogerHost;
 rogerClient.port = config.rogerPort;
 rogerClient.username = config.username;
 rogerClient.password = config.password;
+rogerClient.tlsEnabled = Boolean(config.tlsEnabled);
+rogerClient.tlsServerName = config.tlsServerName || '';
+rogerClient.tlsFingerprint = config.tlsFingerprint || '';
+rogerClient.tlsRejectUnauthorized = config.tlsRejectUnauthorized !== false;
+rogerClient.tlsCaPath = config.tlsCaPath || '';
+rogerClient.tlsClientCertPath = config.tlsClientCertPath || '';
+rogerClient.tlsClientKeyPath = config.tlsClientKeyPath || '';
 
 const app = express();
 app.set('trust proxy', 1);

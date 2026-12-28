@@ -3,5 +3,9 @@
   "rogerHost": "192.168.1.100",
   "rogerPort": 64181,
   "username": "ADMIN",
-  "password": "CHANGE_ME"
+  "password": "CHANGE_ME",
+  "tlsEnabled": false,
+  "tlsServerName": "",
+  "tlsFingerprint": "",
+  "tlsRejectUnauthorized": true
 }

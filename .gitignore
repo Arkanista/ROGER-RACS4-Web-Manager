@@ -30,3 +30,9 @@ venv/
 Thumbs.db
 tmp/
 scratch/
+
+# Skompilowane binarki i wygenerowane certyfikaty proxy TLS
+proxy-tls/dist/
+proxy-tls/proxy_config.json
+proxy-tls/*.crt
+proxy-tls/*.key

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { authFetch } from '../utils/api.js';
 import { parseJsonResponseSafe } from '../utils/avatarUtils.js';
@@ -11,7 +11,10 @@ import {
   WarningIcon,
   EyeIcon,
   EyeOffIcon,
-  InfoIcon
+  InfoIcon,
+  LockIcon,
+  ShieldIcon,
+  TrashIcon
 } from './Icons.jsx';
 
 export default function PrMasterConfigModal({ isOpen, onClose, onSaved }) {
@@ -19,12 +22,27 @@ export default function PrMasterConfigModal({ isOpen, onClose, onSaved }) {
     host: '',
     port: '64181',
     username: 'ADMIN',
-    password: ''
+    password: '',
+    tlsEnabled: false,
+    tlsServerName: '',
+    tlsFingerprint: '',
+    tlsRejectUnauthorized: true
   });
   const [meta, setMeta] = useState({
     hasPassword: false,
     connected: false,
-    ready: false
+    ready: false,
+    tlsProtocol: null,
+    hasCaCert: false,
+    hasClientCert: false,
+    hasClientKey: false
+  });
+  const [pemDraft, setPemDraft] = useState({
+    caCertPem: '',
+    clientCertPem: '',
+    clientKeyPem: '',
+    clearCaCert: false,
+    clearClientCert: false
   });
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -33,10 +51,21 @@ export default function PrMasterConfigModal({ isOpen, onClose, onSaved }) {
   const [testResult, setTestResult] = useState(null);
   const [saveMessage, setSaveMessage] = useState(null);
 
+  const caInputRef = useRef(null);
+  const cliCertInputRef = useRef(null);
+  const cliKeyInputRef = useRef(null);
+
   const loadConfig = useCallback(async () => {
     setLoading(true);
     setTestResult(null);
     setSaveMessage(null);
+    setPemDraft({
+      caCertPem: '',
+      clientCertPem: '',
+      clientKeyPem: '',
+      clearCaCert: false,
+      clearClientCert: false
+    });
     try {
       const res = await authFetch('/api/prmaster-config');
       const data = await parseJsonResponseSafe(res, 'Nie udało się wczytać konfiguracji PR Master');
@@ -45,12 +74,20 @@ export default function PrMasterConfigModal({ isOpen, onClose, onSaved }) {
         host: data.host || '',
         port: String(data.port || 64181),
         username: data.username || 'ADMIN',
-        password: ''
+        password: '',
+        tlsEnabled: Boolean(data.tlsEnabled),
+        tlsServerName: data.tlsServerName || '',
+        tlsFingerprint: data.tlsFingerprint || '',
+        tlsRejectUnauthorized: data.tlsRejectUnauthorized !== false
       });
       setMeta({
         hasPassword: Boolean(data.hasPassword),
         connected: Boolean(data.connected),
-        ready: Boolean(data.ready)
+        ready: Boolean(data.ready),
+        tlsProtocol: data.tlsProtocol || null,
+        hasCaCert: Boolean(data.hasCaCert),
+        hasClientCert: Boolean(data.hasClientCert),
+        hasClientKey: Boolean(data.hasClientKey)
       });
     } catch (err) {
       setSaveMessage({ type: 'error', text: err.message });
@@ -78,6 +115,37 @@ export default function PrMasterConfigModal({ isOpen, onClose, onSaved }) {
 
   if (!isOpen) return null;
 
+  const readPemFile = (file, field) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const content = String(reader.result || '').trim();
+      setPemDraft((prev) => ({
+        ...prev,
+        [field]: content,
+        ...(field === 'caCertPem' ? { clearCaCert: false } : { clearClientCert: false })
+      }));
+    };
+    reader.readAsText(file);
+  };
+
+  const buildPayload = () => ({
+    host: form.host.trim(),
+    port: parseInt(form.port, 10),
+    username: form.username.trim(),
+    password: form.password,
+    useSavedPassword: form.password.length === 0 && meta.hasPassword,
+    tlsEnabled: form.tlsEnabled,
+    tlsServerName: form.tlsServerName.trim(),
+    tlsFingerprint: form.tlsFingerprint.trim(),
+    tlsRejectUnauthorized: form.tlsRejectUnauthorized,
+    caCertPem: pemDraft.caCertPem,
+    clientCertPem: pemDraft.clientCertPem,
+    clientKeyPem: pemDraft.clientKeyPem,
+    clearCaCert: pemDraft.clearCaCert,
+    clearClientCert: pemDraft.clearClientCert
+  });
+
   const handleTestConnection = async () => {
     setTesting(true);
     setTestResult(null);
@@ -86,13 +154,7 @@ export default function PrMasterConfigModal({ isOpen, onClose, onSaved }) {
       const res = await authFetch('/api/prmaster-config/test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          host: form.host.trim(),
-          port: parseInt(form.port, 10),
-          username: form.username.trim(),
-          password: form.password,
-          useSavedPassword: form.password.length === 0 && meta.hasPassword
-        })
+        body: JSON.stringify(buildPayload())
       });
       const data = await parseJsonResponseSafe(res, 'Błąd testu połączenia z PR Master');
       if (data.success) {
@@ -100,13 +162,15 @@ export default function PrMasterConfigModal({ isOpen, onClose, onSaved }) {
           type: 'success',
           text: data.message || 'Połączono i zalogowano pomyślnie.',
           latencyMs: data.latencyMs,
-          version: data.version
+          version: data.version,
+          tls: data.tls
         });
       } else {
         setTestResult({
           type: 'error',
           text: data.error || 'Nie udało się połączyć z serwerem PR Master.',
-          latencyMs: data.latencyMs
+          latencyMs: data.latencyMs,
+          tls: data.tls
         });
       }
     } catch (err) {
@@ -127,20 +191,25 @@ export default function PrMasterConfigModal({ isOpen, onClose, onSaved }) {
       const res = await authFetch('/api/prmaster-config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          host: form.host.trim(),
-          port: parseInt(form.port, 10),
-          username: form.username.trim(),
-          password: form.password
-        })
+        body: JSON.stringify(buildPayload())
       });
       const data = await parseJsonResponseSafe(res, 'Nie udało się zapisać konfiguracji PR Master');
       if (!res.ok) throw new Error(data?.error || 'Nie udało się zapisać konfiguracji PR Master');
       setMeta((prev) => ({
         ...prev,
-        hasPassword: Boolean(data.config?.hasPassword)
+        hasPassword: Boolean(data.config?.hasPassword),
+        hasCaCert: Boolean(data.config?.hasCaCert),
+        hasClientCert: Boolean(data.config?.hasClientCert),
+        hasClientKey: Boolean(data.config?.hasClientKey)
       }));
       setForm((prev) => ({ ...prev, password: '' }));
+      setPemDraft({
+        caCertPem: '',
+        clientCertPem: '',
+        clientKeyPem: '',
+        clearCaCert: false,
+        clearClientCert: false
+      });
       setSaveMessage({
         type: 'success',
         text: data.message || 'Zapisano konfigurację PR Master i wznowiono połączenie.'
@@ -153,11 +222,15 @@ export default function PrMasterConfigModal({ isOpen, onClose, onSaved }) {
     }
   };
 
+  const caStatusOk = (meta.hasCaCert && !pemDraft.clearCaCert) || Boolean(pemDraft.caCertPem);
+  const cliCertStatusOk = (meta.hasClientCert && !pemDraft.clearClientCert) || Boolean(pemDraft.clientCertPem);
+  const cliKeyStatusOk = (meta.hasClientKey && !pemDraft.clearClientCert) || Boolean(pemDraft.clientKeyPem);
+
   return createPortal(
     <div className="modal-overlay" style={{ zIndex: 10035 }} onClick={onClose}>
       <div
         className="modal-content"
-        style={{ maxWidth: '640px', width: '95vw' }}
+        style={{ maxWidth: '720px', width: '95vw' }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Nagłówek */}
@@ -169,7 +242,7 @@ export default function PrMasterConfigModal({ isOpen, onClose, onSaved }) {
             <div>
               <h2 className="modal-title">Konfiguracja połączenia z Roger PR Master</h2>
               <p className="modal-subtitle">
-                Parametry serwera TCP Remote Monitor, test łączności i zapis do config.json
+                Parametry serwera TCP / Proxy TLS 1.3 (mTLS), test łączności i zapis do config.json
               </p>
             </div>
           </div>
@@ -195,24 +268,41 @@ export default function PrMasterConfigModal({ isOpen, onClose, onSaved }) {
                 flexDirection: 'row',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                padding: '11px 14px'
+                padding: '11px 14px',
+                flexWrap: 'wrap'
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.84rem' }}>
                 <span className={`status-dot ${meta.ready ? 'online' : 'offline'}`} style={{ width: '9px', height: '9px' }} />
                 <span style={{ fontWeight: 700, color: meta.ready ? '#34d399' : '#f87171' }}>
-                  {meta.ready ? 'Aktywne połączenie z PR Master' : (meta.connected ? 'Połączono TCP (trwa logowanie...)' : 'Brak aktywnego połączenia')}
+                  {meta.ready ? 'Aktywne połączenie z PR Master' : (meta.connected ? 'Połączono (trwa logowanie...)' : 'Brak aktywnego połączenia')}
                 </span>
+                {meta.tlsProtocol && meta.ready && (
+                  <span style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    fontSize: '0.7rem',
+                    fontWeight: 700,
+                    padding: '1px 7px',
+                    borderRadius: '999px',
+                    background: 'rgba(16, 185, 129, 0.16)',
+                    border: '1px solid rgba(16, 185, 129, 0.35)',
+                    color: '#34d399'
+                  }}>
+                    <LockIcon size={11} /> {meta.tlsProtocol}
+                  </span>
+                )}
               </div>
               <code style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
                 {form.host ? `${form.host}:${form.port || 64181}` : 'nie skonfigurowano'}
               </code>
             </div>
 
-            {/* Pola formularza */}
+            {/* Dane połączenia */}
             <div className="settings-card">
               <div className="settings-card-title">
-                <span>Dane połączenia TCP</span>
+                <span>Dane połączenia</span>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '12px' }}>
@@ -233,7 +323,7 @@ export default function PrMasterConfigModal({ isOpen, onClose, onSaved }) {
 
                 <div className="form-group" style={{ margin: 0 }}>
                   <label className="form-label" style={{ fontSize: '0.78rem' }}>
-                    Port TCP *
+                    Port TCP / TLS *
                   </label>
                   <input
                     type="number"
@@ -305,6 +395,154 @@ export default function PrMasterConfigModal({ isOpen, onClose, onSaved }) {
               </div>
             </div>
 
+            {/* Szyfrowanie TLS 1.3 / mTLS */}
+            <div className="settings-card" style={{ borderColor: form.tlsEnabled ? 'rgba(16, 185, 129, 0.4)' : undefined }}>
+              <div className="settings-card-title">
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <ShieldIcon size={14} color={form.tlsEnabled ? '#34d399' : '#93c5fd'} />
+                  Szyfrowanie połączenia (TLS 1.3 / mTLS)
+                </span>
+                {form.tlsEnabled && String(form.port) === '64181' && (
+                  <button
+                    type="button"
+                    className="action-panel-btn compact primary"
+                    style={{ border: '1px solid rgba(59, 130, 246, 0.35)', borderRadius: '6px' }}
+                    onClick={() => setForm((f) => ({ ...f, port: '64443' }))}
+                  >
+                    Ustaw port 64443
+                  </button>
+                )}
+              </div>
+
+              <label style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', cursor: 'pointer', fontSize: '0.84rem', userSelect: 'none' }}>
+                <input
+                  type="checkbox"
+                  checked={form.tlsEnabled}
+                  onChange={(e) => setForm((f) => ({ ...f, tlsEnabled: e.target.checked }))}
+                  style={{ width: '16px', height: '16px', marginTop: '2px', accentColor: '#10b981', cursor: 'pointer' }}
+                />
+                <span>
+                  <strong style={{ color: 'var(--text-main)' }}>Włącz szyfrowanie TLS (proxy roger-tls-proxy.exe na serwerze Windows)</strong>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-dim)', marginTop: '2px' }}>
+                    Chroni hasło PR Master, zdarzenia i numery kart przed podsłuchem w sieci LAN. Wymaga uruchomienia <code>roger-tls-proxy.exe</code> na serwerze PR Master.
+                  </div>
+                </span>
+              </label>
+
+              {form.tlsEnabled && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', paddingTop: '6px', borderTop: '1px solid var(--border-subtle)' }}>
+                  {/* Certyfikat CA */}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                    <div style={{ fontSize: '0.78rem' }}>
+                      <strong>Certyfikat CA (<code>ca.crt</code>)</strong>{' '}
+                      <span style={{ color: caStatusOk ? '#34d399' : '#fbbf24', fontWeight: 600 }}>
+                        {pemDraft.caCertPem ? '• gotowy do zapisu' : (caStatusOk ? '• zapisany' : '• brak')}
+                      </span>
+                    </div>
+                    <input
+                      ref={caInputRef}
+                      type="file"
+                      accept=".crt,.pem,.cer"
+                      style={{ display: 'none' }}
+                      onChange={(e) => { readPemFile(e.target.files?.[0], 'caCertPem'); e.target.value = ''; }}
+                    />
+                    <div className="action-panel-group">
+                      <button type="button" className="action-panel-btn compact primary" onClick={() => caInputRef.current?.click()}>
+                        Wczytaj ca.crt
+                      </button>
+                      <button
+                        type="button"
+                        className="action-panel-btn compact danger"
+                        disabled={!caStatusOk}
+                        onClick={() => setPemDraft((p) => ({ ...p, caCertPem: '', clearCaCert: true }))}
+                      >
+                        <TrashIcon size={12} /> Usuń
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Certyfikat i klucz klienta mTLS */}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                    <div style={{ fontSize: '0.78rem' }}>
+                      <strong>Certyfikat klienta mTLS</strong>{' '}
+                      <span style={{ color: cliCertStatusOk ? '#34d399' : 'var(--text-dim)', fontWeight: 600 }}>
+                        (cert: {pemDraft.clientCertPem ? 'nowy' : (cliCertStatusOk ? 'zapisany' : 'brak')}, klucz: {pemDraft.clientKeyPem ? 'nowy' : (cliKeyStatusOk ? 'zapisany' : 'brak')})
+                      </span>
+                    </div>
+                    <input
+                      ref={cliCertInputRef}
+                      type="file"
+                      accept=".crt,.pem,.cer"
+                      style={{ display: 'none' }}
+                      onChange={(e) => { readPemFile(e.target.files?.[0], 'clientCertPem'); e.target.value = ''; }}
+                    />
+                    <input
+                      ref={cliKeyInputRef}
+                      type="file"
+                      accept=".key,.pem"
+                      style={{ display: 'none' }}
+                      onChange={(e) => { readPemFile(e.target.files?.[0], 'clientKeyPem'); e.target.value = ''; }}
+                    />
+                    <div className="action-panel-group">
+                      <button type="button" className="action-panel-btn compact primary" onClick={() => cliCertInputRef.current?.click()}>
+                        Wczytaj client.crt
+                      </button>
+                      <button type="button" className="action-panel-btn compact primary" onClick={() => cliKeyInputRef.current?.click()}>
+                        Wczytaj client.key
+                      </button>
+                      <button
+                        type="button"
+                        className="action-panel-btn compact danger"
+                        disabled={!cliCertStatusOk && !cliKeyStatusOk}
+                        onClick={() => setPemDraft((p) => ({ ...p, clientCertPem: '', clientKeyPem: '', clearClientCert: true }))}
+                      >
+                        <TrashIcon size={12} /> Usuń
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Fingerprint pinning & SNI */}
+                  <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '10px' }}>
+                    <div className="form-group" style={{ margin: 0 }}>
+                      <label className="form-label" style={{ fontSize: '0.74rem' }}>
+                        Odcisk SHA-256 certyfikatu serwera (opcjonalny pinning)
+                      </label>
+                      <input
+                        type="text"
+                        className="form-input"
+                        style={{ fontFamily: 'var(--font-mono)', fontSize: '0.76rem' }}
+                        value={form.tlsFingerprint}
+                        onChange={(e) => setForm((f) => ({ ...f, tlsFingerprint: e.target.value }))}
+                        placeholder="AA:BB:CC:... (64 znaki HEX)"
+                      />
+                    </div>
+                    <div className="form-group" style={{ margin: 0 }}>
+                      <label className="form-label" style={{ fontSize: '0.74rem' }}>
+                        Nazwa SNI (opcjonalnie)
+                      </label>
+                      <input
+                        type="text"
+                        className="form-input"
+                        value={form.tlsServerName}
+                        onChange={(e) => setForm((f) => ({ ...f, tlsServerName: e.target.value }))}
+                        placeholder="roger-prmaster-proxy"
+                      />
+                    </div>
+                  </div>
+
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                    <input
+                      type="checkbox"
+                      checked={form.tlsRejectUnauthorized}
+                      onChange={(e) => setForm((f) => ({ ...f, tlsRejectUnauthorized: e.target.checked }))}
+                      style={{ accentColor: '#10b981' }}
+                    />
+                    <span>Weryfikuj certyfikat serwera względem CA (zalecane; wyłącz tylko dla testów z włączonym pinningiem SHA-256)</span>
+                  </label>
+                </div>
+              )}
+            </div>
+
             {/* Wskazówka */}
             <div
               style={{
@@ -322,7 +560,7 @@ export default function PrMasterConfigModal({ isOpen, onClose, onSaved }) {
             >
               <InfoIcon size={16} color="#60a5fa" style={{ flexShrink: 0, marginTop: '2px' }} />
               <div>
-                Po stronie oprogramowania <strong>Roger PR Master</strong> upewnij się, że włączony jest serwer zdalnego monitora TCP (domyślnie port <code>64181</code>), a zapora sieciowa zezwala na ruch z adresu IP serwera tego panelu. Dane zapisywane są lokalnie w <code>web/server/config.json</code> (<code>chmod 600</code>).
+                Dane zapisywane są lokalnie w <code>web/server/config.json</code>, a certyfikaty w <code>web/server/data/prmaster-tls/</code> (<code>chmod 600</code>). Instrukcja instalacji usługi <code>roger-tls-proxy.exe</code> na Windows znajduje się w katalogu <code>proxy-tls/</code>.
               </div>
             </div>
 
@@ -342,15 +580,21 @@ export default function PrMasterConfigModal({ isOpen, onClose, onSaved }) {
                 }}
               >
                 {testResult.type === 'success' ? <CheckIcon size={15} style={{ marginTop: '2px' }} /> : <WarningIcon size={15} style={{ marginTop: '2px' }} />}
-                <div>
+                <div style={{ minWidth: 0 }}>
                   <div style={{ fontWeight: 700 }}>
                     {testResult.type === 'success' ? 'Test połączenia zakończony sukcesem' : 'Test połączenia nie powiódł się'}
                   </div>
                   <div style={{ marginTop: '2px' }}>{testResult.text}</div>
-                  {(testResult.latencyMs !== undefined || testResult.version) && (
-                    <div style={{ marginTop: '4px', fontSize: '0.74rem', opacity: 0.9 }}>
-                      {testResult.latencyMs !== undefined && <>Czas odpowiedzi: <strong>{testResult.latencyMs} ms</strong></>}
-                      {testResult.version && <> • Wersja PR Master: <strong>{testResult.version}</strong></>}
+                  <div style={{ marginTop: '4px', fontSize: '0.74rem', opacity: 0.9, display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                    {testResult.latencyMs !== undefined && <span>Czas: <strong>{testResult.latencyMs} ms</strong></span>}
+                    {testResult.version && <span>PR Master: <strong>{testResult.version}</strong></span>}
+                    {testResult.tls?.enabled && testResult.tls?.protocol && (
+                      <span>Szyfrowanie: <strong>{testResult.tls.protocol}</strong>{testResult.tls.cipher ? ` (${testResult.tls.cipher})` : ''}</span>
+                    )}
+                  </div>
+                  {testResult.tls?.fingerprint256 && (
+                    <div style={{ marginTop: '4px', fontSize: '0.7rem', fontFamily: 'var(--font-mono)', wordBreak: 'break-all', opacity: 0.85 }}>
+                      SHA-256: {testResult.tls.fingerprint256}
                     </div>
                   )}
                 </div>

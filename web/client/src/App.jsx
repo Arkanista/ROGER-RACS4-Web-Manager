@@ -25,7 +25,8 @@ import {
   ShieldIcon,
   CardIcon,
   SettingsIcon,
-  LogOutIcon
+  LogOutIcon,
+  LockIcon
 } from './components/Icons.jsx';
 
 export default function App() {
@@ -259,7 +260,13 @@ export default function App() {
       try {
         const msg = JSON.parse(e.data);
         if (msg.type === 'status_change') {
-          setStatus(prev => ({ ...prev, connected: msg.data.isConnected, ready: msg.data.isLoggedIn }));
+          setStatus(prev => ({
+            ...prev,
+            connected: msg.data.isConnected,
+            ready: msg.data.isLoggedIn,
+            tlsEnabled: msg.data.tlsEnabled !== undefined ? Boolean(msg.data.tlsEnabled) : prev.tlsEnabled,
+            tlsProtocol: msg.data.tlsProtocol !== undefined ? msg.data.tlsProtocol : prev.tlsProtocol
+          }));
         } else if (msg.type === 'transmission_progress') {
           setTransmission(prev => ({
             ...prev,
@@ -362,10 +369,13 @@ export default function App() {
                 type="button"
                 className="action-panel-btn"
                 onClick={() => setIsPrMasterConfigOpen(true)}
-                title={`Kliknij, aby skonfigurować połączenie z Roger PR Master (${status.host || '—'}:${status.port || '64181'})`}
+                title={`Kliknij, aby skonfigurować połączenie z Roger PR Master (${status.host || '—'}:${status.port || '64181'})${status.tlsEnabled ? ` • Szyfrowanie ${status.tlsProtocol || 'TLS'}` : ' • Nieszyfrowane TCP'}`}
               >
                 <span className={`status-dot ${status.ready ? 'online' : 'offline'}`} style={{ width: '8px', height: '8px' }} />
                 <span>{status.ready ? 'PR Master' : 'Brak PR Master'}</span>
+                {status.tlsEnabled && status.ready && (
+                  <LockIcon size={12} color="#34d399" />
+                )}
                 <span style={{ color: 'var(--text-dim)', fontSize: '0.72rem', fontWeight: 500 }}>
                   {status.host ? `${status.host}:${status.port || '64181'}` : 'konfiguruj'}
                 </span>
@@ -373,10 +383,13 @@ export default function App() {
             ) : (
               <div
                 className="action-panel-item"
-                title={`Połączenie z centralą Roger PR Master: ${status.ready ? 'Połączono' : 'Rozłączono'} (${status.host || '—'}:${status.port || '64181'})`}
+                title={`Połączenie z centralą Roger PR Master: ${status.ready ? 'Połączono' : 'Rozłączono'} (${status.host || '—'}:${status.port || '64181'})${status.tlsEnabled ? ` • ${status.tlsProtocol || 'TLS'}` : ''}`}
               >
                 <span className={`status-dot ${status.ready ? 'online' : 'offline'}`} style={{ width: '8px', height: '8px' }} />
                 <span>{status.ready ? 'PR Master' : 'Brak PR Master'}</span>
+                {status.tlsEnabled && status.ready && (
+                  <LockIcon size={12} color="#34d399" />
+                )}
                 <span style={{ color: 'var(--text-dim)', fontSize: '0.72rem', fontWeight: 500 }}>
                   {status.host ? `${status.host}:${status.port || '64181'}` : 'nie skonfigurowano'}
                 </span>
@@ -591,7 +604,8 @@ export default function App() {
               setStatus((prev) => ({
                 ...prev,
                 host: cfg.host,
-                port: cfg.port
+                port: cfg.port,
+                tlsEnabled: Boolean(cfg.tlsEnabled)
               }));
             }
           }}

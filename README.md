@@ -247,6 +247,23 @@ Pełny opis agenta znajduje się w [agent/README.md](agent/README.md).
 
 ---
 
+## Szyfrowanie połączenia z PR Master (Proxy TLS 1.3 / mTLS na Windows)
+
+Domyślnie protokół TCP **Roger PR Master** (`64181`) przesyła dane (hasło operatora, numery kart, zdarzenia) **bez szyfrowania**. Aby zabezpieczyć ruch w sieci LAN, repozytorium zawiera lekkie proxy w Go (`proxy-tls/`), które działa na serwerze Windows równolegle z PR Masterem jako natywna usługa systemowa:
+
+```
+[ROGER RACS4 Web Manager] ── TLS 1.3 + mTLS (64443) ──> [roger-tls-proxy.exe (Windows)] ── TCP 127.0.0.1:64181 ──> [Roger PR Master]
+```
+
+1. Skompiluj binarki (`cd proxy-tls && ./build.sh`) — otrzymasz `roger-tls-proxy.exe` (Windows) oraz gotowy ZIP `roger-tls-proxy-windows.zip`.
+2. Na serwerze Windows uruchom jako Administrator **`install_proxy_windows.bat`** (lub przenośnie `start_proxy_portable.bat`).
+3. Instalator wygeneruje lokalne certyfikaty **ECDSA P-256** (`ca.crt`, `client.crt`, `client.key`), skonfiguruje Zaporę Windows i uruchomi usługę **`RogerTlsProxy`**.
+4. W panelu WWW otwórz **PR Master** w nagłówku, zmień port na `64443`, zaznacz **Włącz szyfrowanie TLS**, wgraj `ca.crt`, `client.crt`, `client.key`, kliknij **Testuj połączenie** i **Zapisz i połącz**.
+
+Szczegółowa instrukcja znajduje się w [proxy-tls/README.md](proxy-tls/README.md).
+
+---
+
 ## Bezpieczeństwo po pierwszym uruchomieniu
 
 - [ ] Zaloguj się na konto `admin` i **zmień hasło** w oknie **Moje konto**.

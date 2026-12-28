@@ -1,6 +1,98 @@
 import net from 'net';
+import tls from 'tls';
+import fs from 'fs';
 import EventEmitter from 'events';
 import { saveAccessEvent, getRecentEvents24h, saveUserPin, getAllUserPins } from './db.js';
+
+function normalizeFingerprint(fp) {
+  return String(fp || '').replace(/[^a-fA-F0-9]/g, '').toUpperCase();
+}
+
+function loadPemSafe(pemOrPath, inlinePem) {
+  if (typeof inlinePem === 'string' && inlinePem.trim()) {
+    return inlinePem.trim();
+  }
+  if (typeof pemOrPath === 'string' && pemOrPath.trim()) {
+    try {
+      if (fs.existsSync(pemOrPath.trim())) {
+        return fs.readFileSync(pemOrPath.trim(), 'utf8');
+      }
+    } catch (_) {}
+  }
+  return '';
+}
+
+function isIpAddress(host) {
+  return net.isIP(String(host || '').trim()) !== 0;
+}
+
+function createPrMasterConnection(opts, onConnected) {
+  const host = String(opts.host || '').trim();
+  const port = Number(opts.port) || 64181;
+
+  if (!opts.tlsEnabled) {
+    const sock = net.connect({ host, port }, () => {
+      sock.setNoDelay(true);
+      onConnected(sock, { enabled: false, protocol: null, cipher: null, fingerprint256: null, authorized: null });
+    });
+    return sock;
+  }
+
+  const caPem = loadPemSafe(opts.tlsCaPath, opts.caPem);
+  const clientCertPem = loadPemSafe(opts.tlsClientCertPath, opts.clientCertPem);
+  const clientKeyPem = loadPemSafe(opts.tlsClientKeyPath, opts.clientKeyPem);
+  const expectedFp = normalizeFingerprint(opts.tlsFingerprint);
+  const rejectUnauthorized = opts.tlsRejectUnauthorized !== false;
+
+  const tlsOptions = {
+    host,
+    port,
+    minVersion: 'TLSv1.2',
+    rejectUnauthorized
+  };
+
+  const servername = String(opts.tlsServerName || '').trim();
+  if (servername) {
+    tlsOptions.servername = servername;
+  } else if (!isIpAddress(host)) {
+    tlsOptions.servername = host;
+  }
+
+  if (caPem) tlsOptions.ca = caPem;
+  if (clientCertPem && clientKeyPem) {
+    tlsOptions.cert = clientCertPem;
+    tlsOptions.key = clientKeyPem;
+  }
+
+  const sock = tls.connect(tlsOptions, () => {
+    sock.setNoDelay(true);
+    let peerCert = null;
+    try {
+      peerCert = sock.getPeerCertificate();
+    } catch (_) {}
+    const actualFp = normalizeFingerprint(peerCert?.fingerprint256 || '');
+
+    if (expectedFp && actualFp !== expectedFp) {
+      const err = new Error(
+        `Niezgodny odcisk SHA-256 certyfikatu serwera TLS! Oczekiwano: ${expectedFp.slice(0, 16)}..., otrzymano: ${actualFp.slice(0, 16) || 'BRAK'}...`
+      );
+      err.code = 'TLS_FINGERPRINT_MISMATCH';
+      sock.destroy(err);
+      return;
+    }
+
+    const cipherInfo = sock.getCipher ? sock.getCipher() : null;
+    onConnected(sock, {
+      enabled: true,
+      protocol: sock.getProtocol ? sock.getProtocol() : null,
+      cipher: cipherInfo?.name || null,
+      fingerprint256: peerCert?.fingerprint256 || null,
+      authorized: Boolean(sock.authorized)
+    });
+  });
+
+  return sock;
+}
 
 function formatToDDMMYYYY(dateInput) {
   if (!dateInput) {
@@ -173,6 +265,16 @@ export class RogerClient extends EventEmitter {
     this.username = options.username || 'ADMIN';
     this.password = options.password || '';
 
+    // Konfiguracja szyfrowania TLS 1.3 / mTLS (opcjonalne proxy na serwerze Windows)
+    this.tlsEnabled = Boolean(options.tlsEnabled);
+    this.tlsServerName = options.tlsServerName || '';
+    this.tlsFingerprint = options.tlsFingerprint || '';
+    this.tlsRejectUnauthorized = options.tlsRejectUnauthorized !== false;
+    this.tlsCaPath = options.tlsCaPath || '';
+    this.tlsClientCertPath = options.tlsClientCertPath || '';
+    this.tlsClientKeyPath = options.tlsClientKeyPath || '';
+    this.tlsProtocol = null;
+
     this.socket = null;
     this.isConnected = false;
     this.isLoggedIn = false;
@@ -206,12 +308,30 @@ export class RogerClient extends EventEmitter {
       this.socket = null;
     }
 
-    console.log(`[ROGER CLIENT] Łączenie z PR Master ${this.host}:${this.port}...`);
-    this.socket = net.connect({ host: this.host, port: this.port }, () => {
-      this.isConnected = true;
-      this.socket.setNoDelay(true);
-      console.log(`[ROGER CLIENT] Połączono TCP z ${this.host}:${this.port}`);
-    });
+    const modeLabel = this.tlsEnabled ? 'TLS/mTLS' : 'TCP';
+    console.log(`[ROGER CLIENT] Łączenie (${modeLabel}) z PR Master ${this.host}:${this.port}...`);
+    this.socket = createPrMasterConnection(
+      {
+        host: this.host,
+        port: this.port,
+        tlsEnabled: this.tlsEnabled,
+        tlsServerName: this.tlsServerName,
+        tlsFingerprint: this.tlsFingerprint,
+        tlsRejectUnauthorized: this.tlsRejectUnauthorized,
+        tlsCaPath: this.tlsCaPath,
+        tlsClientCertPath: this.tlsClientCertPath,
+        tlsClientKeyPath: this.tlsClientKeyPath
+      },
+      (_sock, tlsMeta) => {
+        this.isConnected = true;
+        this.tlsProtocol = tlsMeta?.protocol || null;
+        if (tlsMeta?.enabled) {
+          console.log(`[ROGER CLIENT] Połączono ${tlsMeta.protocol || 'TLS'} z ${this.host}:${this.port} (${tlsMeta.cipher || 'szyfrowane'})`);
+        } else {
+          console.log(`[ROGER CLIENT] Połączono TCP z ${this.host}:${this.port}`);
+        }
+      }
+    );
 
     this.socket.on('data', (chunk) => this._onData(chunk));
 
@@ -239,7 +359,19 @@ export class RogerClient extends EventEmitter {
     }
   }
 
-  reconfigure({ host, port, username, password }) {
+  reconfigure({
+    host,
+    port,
+    username,
+    password,
+    tlsEnabled,
+    tlsServerName,
+    tlsFingerprint,
+    tlsRejectUnauthorized,
+    tlsCaPath,
+    tlsClientCertPath,
+    tlsClientKeyPath
+  }) {
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -263,6 +395,14 @@ export class RogerClient extends EventEmitter {
     if (password !== undefined) {
       this.password = String(password);
     }
+    if (tlsEnabled !== undefined) this.tlsEnabled = Boolean(tlsEnabled);
+    if (tlsServerName !== undefined) this.tlsServerName = String(tlsServerName || '').trim();
+    if (tlsFingerprint !== undefined) this.tlsFingerprint = String(tlsFingerprint || '').trim();
+    if (tlsRejectUnauthorized !== undefined) this.tlsRejectUnauthorized = tlsRejectUnauthorized !== false;
+    if (tlsCaPath !== undefined) this.tlsCaPath = String(tlsCaPath || '').trim();
+    if (tlsClientCertPath !== undefined) this.tlsClientCertPath = String(tlsClientCertPath || '').trim();
+    if (tlsClientKeyPath !== undefined) this.tlsClientKeyPath = String(tlsClientKeyPath || '').trim();
+    this.tlsProtocol = null;
     this.destroyed = false;
 
     if (this.host) {
@@ -273,6 +413,7 @@ export class RogerClient extends EventEmitter {
   _cleanupConnection() {
     this.isConnected = false;
     this.isLoggedIn = false;
+    this.tlsProtocol = null;
     if (this.pingTimer) {
       clearInterval(this.pingTimer);
       this.pingTimer = null;
@@ -285,7 +426,7 @@ export class RogerClient extends EventEmitter {
       const cmd = this.commandQueue.shift();
       cmd.reject(new Error('Połączenie z serwerem Roger zostało zerwane'));
     }
-    this.emit('status_change', { isConnected: false, isLoggedIn: false });
+    this.emit('status_change', { isConnected: false, isLoggedIn: false, tlsEnabled: this.tlsEnabled, tlsProtocol: null });
   }
 
   _scheduleReconnect() {
@@ -327,7 +468,12 @@ export class RogerClient extends EventEmitter {
         console.log('[ROGER CLIENT] Zalogowano pomyślnie do PR Master!');
         this._startKeepalive();
         this.emit('ready');
-        this.emit('status_change', { isConnected: true, isLoggedIn: true });
+        this.emit('status_change', {
+          isConnected: true,
+          isLoggedIn: true,
+          tlsEnabled: this.tlsEnabled,
+          tlsProtocol: this.tlsProtocol
+        });
         this._processQueue();
         setTimeout(() => {
           this.getUsers().catch(e => console.warn('[ROGER CLIENT] Inicjalne pobranie użytkowników/kart w tle:', e.message));
@@ -1620,10 +1766,26 @@ export class RogerClient extends EventEmitter {
 export const rogerClient = new RogerClient();
 
 /**
- * Izolowany test połączenia TCP i logowania do serwera Roger PR Master.
+ * Izolowany test połączenia TCP lub TLS/mTLS i logowania do serwera Roger PR Master.
  * Nie przerywa aktywnego połączenia produkcyjnego.
  */
-export function testPrMasterConnection({ host, port = 64181, username = 'ADMIN', password = '', timeoutMs = 6000 }) {
+export function testPrMasterConnection({
+  host,
+  port = 64181,
+  username = 'ADMIN',
+  password = '',
+  timeoutMs = 6000,
+  tlsEnabled = false,
+  tlsServerName = '',
+  tlsFingerprint = '',
+  tlsRejectUnauthorized = true,
+  tlsCaPath = '',
+  tlsClientCertPath = '',
+  tlsClientKeyPath = '',
+  caPem = '',
+  clientCertPem = '',
+  clientKeyPem = ''
+}) {
   return new Promise((resolve) => {
     const cleanHost = String(host || '').trim();
     const cleanPort = Number(port) || 64181;
@@ -1643,33 +1805,67 @@ export function testPrMasterConnection({ host, port = 64181, username = 'ADMIN',
     const startTime = Date.now();
     let settled = false;
     let buffer = '';
-    let stage = 'tcp';
+    let stage = tlsEnabled ? 'tls' : 'tcp';
     let version = '';
-    const socket = new net.Socket();
+    let tlsMeta = { enabled: Boolean(tlsEnabled), protocol: null, cipher: null, fingerprint256: null, authorized: null };
+    let socket = null;
 
     const finish = (result) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      try { socket.destroy(); } catch (_) {}
-      resolve({ ...result, latencyMs: Date.now() - startTime });
+      if (socket) {
+        try { socket.destroy(); } catch (_) {}
+      }
+      resolve({ ...result, tls: tlsMeta, latencyMs: Date.now() - startTime });
     };
 
     const timer = setTimeout(() => {
       finish({
         success: false,
         stage,
-        error: stage === 'tcp'
-          ? `Przekroczono limit czasu połączenia TCP z ${cleanHost}:${cleanPort} (${timeoutMs} ms).`
+        error: stage === 'tcp' || stage === 'tls'
+          ? `Przekroczono limit czasu połączenia (${stage.toUpperCase()}) z ${cleanHost}:${cleanPort} (${timeoutMs} ms).`
           : `Przekroczono limit czasu podczas uwierzytelniania w PR Master (etap: ${stage}).`
       });
     }, timeoutMs);
+
+    try {
+      socket = createPrMasterConnection(
+        {
+          host: cleanHost,
+          port: cleanPort,
+          tlsEnabled: Boolean(tlsEnabled),
+          tlsServerName,
+          tlsFingerprint,
+          tlsRejectUnauthorized,
+          tlsCaPath,
+          tlsClientCertPath,
+          tlsClientKeyPath,
+          caPem,
+          clientCertPem,
+          clientKeyPem
+        },
+        (_sock, meta) => {
+          tlsMeta = meta;
+          stage = 'greeting';
+        }
+      );
+    } catch (initErr) {
+      return finish({
+        success: false,
+        stage: 'tls',
+        error: `Błąd konfiguracji TLS: ${initErr.message}`
+      });
+    }
 
     socket.on('error', (err) => {
       finish({
         success: false,
         stage,
-        error: `Błąd połączenia sieciowego z ${cleanHost}:${cleanPort}: ${err.message}`
+        error: err.code === 'TLS_FINGERPRINT_MISMATCH'
+          ? err.message
+          : `Błąd połączenia (${stage.toUpperCase()}) z ${cleanHost}:${cleanPort}: ${err.message}`
       });
     });
 
@@ -1678,7 +1874,7 @@ export function testPrMasterConnection({ host, port = 64181, username = 'ADMIN',
         finish({
           success: false,
           stage,
-          error: 'Serwer PR Master zamknął połączenie przed zakończeniem testu.'
+          error: 'Serwer zamknął połączenie przed zakończeniem testu.'
         });
       }
     });
@@ -1710,7 +1906,9 @@ export function testPrMasterConnection({ host, port = 64181, username = 'ADMIN',
             success: true,
             stage: 'ready',
             version: version || null,
-            message: `Połączono i zalogowano pomyślnie do ${cleanHost}:${cleanPort}.`
+            message: tlsMeta.enabled
+              ? `Połączono szyfrowanym kanałem ${tlsMeta.protocol || 'TLS'} i zalogowano do ${cleanHost}:${cleanPort}.`
+              : `Połączono i zalogowano pomyślnie do ${cleanHost}:${cleanPort}.`
           });
           return;
         }
@@ -1723,10 +1921,6 @@ export function testPrMasterConnection({ host, port = 64181, username = 'ADMIN',
           });
         }
       }
-    });
-
-    socket.connect({ host: cleanHost, port: cleanPort }, () => {
-      stage = 'greeting';
     });
   });
 }
