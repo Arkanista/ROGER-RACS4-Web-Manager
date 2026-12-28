@@ -20,7 +20,7 @@ import urllib3
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 
 IS_WINDOWS = sys.platform == "win32"
 ROGER_VID = 0x23E7
@@ -207,6 +207,44 @@ class RogerAgent:
         self.last_card_hex = None
         self.last_card_time = 0
         self._last_open_warn = 0
+
+    def reload_config(self):
+        self.config = load_config(self.config_path)
+        self.agent_token = load_agent_token(self.config, self.config_path)
+        self.scan_active = self.config.get("alwaysListen", True)
+        self.scan_until = time.time() + 9999999 if self.scan_active else 0
+
+    def get_status_snapshot(self):
+        return {
+            "wsConnected": self.ws is not None,
+            "readerConnected": (self.hid_dev is not None or self.fd is not None),
+            "device": self.device,
+            "workstation": self.config.get("workstationName", "Stanowisko 1"),
+            "serverUrl": self.config.get("serverUrl", ""),
+            "lastCardHex": self.last_card_hex,
+            "lastCardTime": self.last_card_time,
+        }
+
+    async def reconnect(self):
+        self.reload_config()
+        ws = self.ws
+        if ws is not None:
+            try:
+                await ws.close()
+            except Exception:
+                pass
+            self.ws = None
+
+    async def stop(self):
+        self.running = False
+        ws = self.ws
+        if ws is not None:
+            try:
+                await ws.close()
+            except Exception:
+                pass
+            self.ws = None
+        self.close_device()
 
     def open_device(self):
         if IS_WINDOWS:

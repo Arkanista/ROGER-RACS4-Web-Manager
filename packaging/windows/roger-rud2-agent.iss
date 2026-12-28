@@ -46,24 +46,25 @@ Name: "autostart"; Description: "Uruchamiaj agenta automatycznie w tle przy logo
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
+Source: "{#SourceDir}\roger-agent-tray.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\roger-agent.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "run_hidden.vbs"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\agent\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Registry]
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "RogerRUD2Agent"; ValueData: "wscript.exe ""{app}\run_hidden.vbs"""; Tasks: autostart; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "RogerRUD2Agent"; ValueData: """{app}\roger-agent-tray.exe"" --config ""{app}\agent_config.json"""; Tasks: autostart; Flags: uninsdeletevalue
 
 [Icons]
-Name: "{group}\Roger RUD-2 Agent (w tle)"; Filename: "wscript.exe"; Parameters: """{app}\run_hidden.vbs"""; WorkingDir: "{app}"; IconFilename: "{app}\roger-agent.exe"
+Name: "{group}\Roger RUD-2 Agent (ikona w zasobniku)"; Filename: "{app}\roger-agent-tray.exe"; Parameters: "--config ""{app}\agent_config.json"""; WorkingDir: "{app}"
 Name: "{group}\Roger RUD-2 Agent (konsola diagnostyczna)"; Filename: "{app}\roger-agent.exe"; Parameters: "--config ""{app}\agent_config.json"""; WorkingDir: "{app}"
 Name: "{group}\Test czytnika USB RUD-2"; Filename: "{cmd}"; Parameters: "/k """"{app}\roger-agent.exe"" --test-reader"""; WorkingDir: "{app}"; IconFilename: "{app}\roger-agent.exe"
 Name: "{group}\Otwórz folder konfiguracji"; Filename: "{app}"
 Name: "{group}\{cm:UninstallProgram,Roger RUD-2 Agent}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\Roger RUD-2 Agent"; Filename: "wscript.exe"; Parameters: """{app}\run_hidden.vbs"""; WorkingDir: "{app}"; IconFilename: "{app}\roger-agent.exe"; Tasks: desktopicon
+Name: "{autodesktop}\Roger RUD-2 Agent"; Filename: "{app}\roger-agent-tray.exe"; Parameters: "--config ""{app}\agent_config.json"""; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
-Filename: "wscript.exe"; Parameters: """{app}\run_hidden.vbs"""; WorkingDir: "{app}"; Description: "Uruchom Roger RUD-2 Agent w tle"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\roger-agent-tray.exe"; Parameters: "--config ""{app}\agent_config.json"""; WorkingDir: "{app}"; Description: "Uruchom Roger RUD-2 Agent (ikona w zasobniku)"; Flags: nowait postinstall skipifsilent
 
 [Code]
 var
@@ -119,6 +120,7 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
+  RunHidden(ExpandConstant('{sys}\taskkill.exe'), '/F /IM roger-agent-tray.exe');
   RunHidden(ExpandConstant('{sys}\taskkill.exe'), '/F /IM roger-agent.exe');
   Result := '';
 end;
@@ -196,15 +198,17 @@ begin
 
   if CurUninstallStep = usUninstall then
   begin
+    RunHidden(ExpandConstant('{sys}\taskkill.exe'), '/F /IM roger-agent-tray.exe');
     RunHidden(ExpandConstant('{sys}\taskkill.exe'), '/F /IM roger-agent.exe');
   end
   else if CurUninstallStep = usPostUninstall then
   begin
     if (not UninstallSilent) and
-       (MsgBox('Czy usunąć również plik konfiguracji agent_config.json i .agent_token?', mbConfirmation, MB_YESNO) = IDYES) then
+       (MsgBox('Czy usunąć również plik konfiguracji agent_config.json, .agent_token i roger-agent.log?', mbConfirmation, MB_YESNO) = IDYES) then
     begin
       DeleteFile(AppDir + '\agent_config.json');
       DeleteFile(AppDir + '\.agent_token');
+      DeleteFile(AppDir + '\roger-agent.log');
       RemoveDir(AppDir);
     end;
   end;

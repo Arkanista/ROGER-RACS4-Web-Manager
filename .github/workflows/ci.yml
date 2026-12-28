@@ -37,6 +37,10 @@ jobs:
           m_go = re.search(r'appVersion\s*=\s*"([^"]+)"', go_text)
           checks["proxy-tls/main.go"] = m_go.group(1) if m_go else "MISSING"
 
+          tray_text = Path("proxy-tls/tray/main_windows.go").read_text(encoding="utf-8")
+          m_tray = re.search(r'appVersion\s*=\s*"([^"]+)"', tray_text)
+          checks["proxy-tls/tray/main_windows.go"] = m_tray.group(1) if m_tray else "MISSING"
+
           py_text = Path("agent/roger_agent.py").read_text(encoding="utf-8")
           m_py = re.search(r'^__version__\s*=\s*"([^"]+)"', py_text, flags=re.MULTILINE)
           checks["agent/roger_agent.py"] = m_py.group(1) if m_py else "MISSING"
@@ -88,6 +92,7 @@ jobs:
           BUILD_DATE="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
           LDFLAGS="-s -w -X main.appVersion=${VERSION} -X main.buildCommit=${COMMIT} -X main.buildDate=${BUILD_DATE}"
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="$LDFLAGS" -o /tmp/roger-tls-proxy.exe .
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-H=windowsgui $LDFLAGS" -o /tmp/roger-tls-proxy-tray.exe ./tray
           GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="$LDFLAGS" -o /tmp/roger-tls-proxy-linux-amd64 .
           GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="$LDFLAGS" -o /tmp/roger-tls-proxy-linux-arm64 .
           /tmp/roger-tls-proxy-linux-amd64 version
@@ -108,7 +113,7 @@ jobs:
         run: |
           python3 -m pip install --upgrade pip
           python3 -m pip install websockets requests urllib3
-          python3 -m py_compile agent/roger_agent.py
+          python3 -m py_compile agent/roger_agent.py agent/roger_agent_tray.py
           python3 agent/roger_agent.py --version
 
   verify-windows-installers:
@@ -134,10 +139,12 @@ jobs:
           Push-Location proxy-tls
           $env:GOOS = "windows"; $env:GOARCH = "amd64"; $env:CGO_ENABLED = "0"
           go build -trimpath -ldflags="-s -w -X main.appVersion=$ver" -o ..\stage_proxy\roger-tls-proxy.exe .
+          go build -trimpath -ldflags="-H=windowsgui -s -w -X main.appVersion=$ver" -o ..\stage_proxy\roger-tls-proxy-tray.exe ./tray
           Pop-Location
 
-          # Minimal stub to syntax-check roger-rud2-agent.iss quickly in CI
+          # Minimal stubs to syntax-check roger-rud2-agent.iss quickly in CI
           Copy-Item "stage_proxy\roger-tls-proxy.exe" "stage_agent\roger-agent.exe"
+          Copy-Item "stage_proxy\roger-tls-proxy-tray.exe" "stage_agent\roger-agent-tray.exe"
 
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) {

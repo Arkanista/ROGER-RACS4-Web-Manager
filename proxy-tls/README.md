@@ -16,7 +16,7 @@ Lekkie, bez-zależnościowe proxy szyfrujące (napisane w Go — wyłącznie bib
 
 1. Pobierz plik **`roger-tls-proxy-vX.Y.Z-windows-x64-setup.exe`** z [GitHub Releases](https://github.com/Arkanista/ROGER-RACS4-Web-Manager/releases/latest).
 2. Uruchom instalator i przejdź przez kreator (Inno Setup 6): port nasłuchu TLS (`64443`), lokalny adres PR Master (`127.0.0.1:64181`), opcjonalne SAN/allowlista IP, wymóg mTLS oraz opcjonalna blokada jawnego portu `64181`.
-3. Instalator wygeneruje certyfikaty w `C:\Program Files\RogerTlsProxy\`, zapisze odcisk w `SERVER_FINGERPRINT.txt`, otworzy port w Zaporze Windows oraz zarejestruje i uruchomi usługę **`RogerTlsProxy`**.
+3. Instalator wygeneruje certyfikaty w `C:\Program Files\RogerTlsProxy\`, zapisze odcisk w `SERVER_FINGERPRINT.txt`, otworzy port w Zaporze Windows, zarejestruje i uruchomi usługę **`RogerTlsProxy`** oraz doda ikonę stanu w zasobniku systemowym (`roger-tls-proxy-tray.exe` — zielona/czerwona kropka, start/stop/restart usługi i kopiowanie odcisku SHA-256 jednym kliknięciem).
 
 ## 1b. Instalacja ze skryptu `.bat` (paczka ZIP)
 

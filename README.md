@@ -234,7 +234,7 @@ Roger RUD-2 działa na Windows jako standardowe urządzenie **USB HID** (nie wym
    - opcjonalny token `AGENT_TOKEN`,
    - weryfikacja certyfikatu SSL (`t`/zaznaczone dla Let's Encrypt, odznacz przy samopodpisanym),
    - autostart w tle przy logowaniu do Windows oraz opcjonalny skrót na pulpicie.
-4. Po zakończeniu agent uruchomi się automatycznie w tle, a w Menu Start znajdziesz skróty: **Roger RUD-2 Agent (w tle)**, **konsola diagnostyczna**, **Test czytnika USB RUD-2** i **Odinstaluj**.
+4. Po zakończeniu agent uruchomi się automatycznie w zasobniku systemowym (System Tray) obok zegara — kolor kropki pokazuje stan na żywo (**zielony**: serwer i czytnik OK, **żółty**: jedno z nich niedostępne, **czerwony**: rozłączony). Menu PPM pozwala otworzyć panel WWW, edytować `agent_config.json`, podejrzeć `roger-agent.log` lub wymusić ponowne połączenie.
 
 #### Opcja B: Wersja przenośna bez instalatora (Portable)
 1. Pobierz gotowe archiwum `roger-rud2-agent-vX.Y.Z-windows-portable.zip` z [GitHub Releases](https://github.com/Arkanista/ROGER-RACS4-Web-Manager/releases/latest) (zawiera skompilowane **`roger-agent.exe`** — nie wymaga instalowania Pythona!) albo wygeneruj lokalnie `./agent/windows/build_portable_zip.sh`.
@@ -268,7 +268,7 @@ Domyślnie protokół TCP **Roger PR Master** (`64181`) przesyła dane (hasło o
    - **Dodatkowe IP lub domena serwera (SAN)** — pozostaw puste (autowykrywanie) albo wpisz np. `192.168.1.100,prmaster.local`.
    - **Dozwolone IP serwera WWW (allowlista)** — opcjonalny filtr adresów źródłowych (np. `192.168.1.50`).
    - **Opcje bezpieczeństwa:** wymóg certyfikatu klienta **mTLS** (domyślnie włączony), opcjonalna blokada zewnętrznego ruchu TCP `64181` w Zaporze Windows (zalecamy zaznaczyć dopiero po teście TLS), automatyczny start usługi **`RogerTlsProxy`** oraz otwarcie folderu z certyfikatami po zakończeniu.
-3. Instalator automatycznie wygeneruje certyfikaty **ECDSA P-256** (`ca.crt`, `ca.key`, `server.crt`, `server.key`, `client.crt`, `client.key`), zapisze odcisk SHA-256 w `SERVER_FINGERPRINT.txt`, otworzy port w Zaporze Windows, zarejestruje i uruchomi usługę **`RogerTlsProxy`** (z autorestartem po awarii) oraz utworzy skróty w Menu Start.
+3. Instalator automatycznie wygeneruje certyfikaty **ECDSA P-256** (`ca.crt`, `ca.key`, `server.crt`, `server.key`, `client.crt`, `client.key`), zapisze odcisk SHA-256 w `SERVER_FINGERPRINT.txt`, otworzy port w Zaporze Windows, zarejestruje i uruchomi usługę **`RogerTlsProxy`** (z autorestartem po awarii) oraz uruchomi **ikonę stanu w zasobniku systemowym** (`roger-tls-proxy-tray.exe`, zielona/czerwona kropka + menu PPM: start/stop/restart usługi, **Kopiuj odcisk SHA-256**, folder certyfikatów, logi i konfiguracja).
 4. *(Aktualizacja)* Przy ponownym uruchomieniu nowszej wersji instalatora istniejące certyfikaty i plik `proxy_config.json` zostaną zachowane. Deinstalacja odbywa się standardowo przez **Ustawienia → Aplikacje** lub skrót w Menu Start.
 
 ### Krok 1 (Opcja B): Paczka ZIP / skrypt `.bat` lub kompilacja ze źródeł

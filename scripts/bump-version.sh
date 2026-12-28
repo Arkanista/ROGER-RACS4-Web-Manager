@@ -48,19 +48,20 @@ for pkg_rel in ["package.json", "web/server/package.json", "web/client/package.j
         p.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         print(f"  [OK] {pkg_rel} -> {new_ver}")
 
-# 2. proxy-tls/main.go
-go_file = Path("proxy-tls/main.go")
-go_text = go_file.read_text(encoding="utf-8")
-go_new, count = re.subn(
-    r'(appVersion\s*=\s*")[^"]+(")',
-    rf'\g<1>{new_ver}\g<2>',
-    go_text,
-    count=1,
-)
-if count != 1:
-    sys.exit("[BŁĄD] Nie znaleziono deklaracji appVersion w proxy-tls/main.go")
-go_file.write_text(go_new, encoding="utf-8")
-print(f"  [OK] proxy-tls/main.go -> {new_ver}")
+# 2. proxy-tls/main.go i proxy-tls/tray/main_windows.go
+for go_rel in ["proxy-tls/main.go", "proxy-tls/tray/main_windows.go"]:
+    go_file = Path(go_rel)
+    go_text = go_file.read_text(encoding="utf-8")
+    go_new, count = re.subn(
+        r'(appVersion\s*=\s*")[^"]+(")',
+        rf'\g<1>{new_ver}\g<2>',
+        go_text,
+        count=1,
+    )
+    if count != 1:
+        sys.exit(f"[BŁĄD] Nie znaleziono deklaracji appVersion w {go_rel}")
+    go_file.write_text(go_new, encoding="utf-8")
+    print(f"  [OK] {go_rel} -> {new_ver}")
 
 # 3. agent/roger_agent.py
 py_file = Path("agent/roger_agent.py")
@@ -81,7 +82,7 @@ PY
 echo "  [OK] VERSION -> ${NEW_VERSION}"
 
 if [[ "$CREATE_TAG" == "true" ]]; then
-  git add VERSION package.json web/server/package.json web/client/package.json proxy-tls/main.go agent/roger_agent.py
+  git add VERSION package.json web/server/package.json web/client/package.json proxy-tls/main.go proxy-tls/tray/main_windows.go agent/roger_agent.py
   git commit -m "chore(release): v${NEW_VERSION}"
   git tag -a "v${NEW_VERSION}" -m "Release v${NEW_VERSION}"
   echo ""

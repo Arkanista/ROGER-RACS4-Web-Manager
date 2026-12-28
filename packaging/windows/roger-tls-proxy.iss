@@ -40,16 +40,27 @@ RestartApplications=no
 Name: "polish"; MessagesFile: "compiler:Languages\Polish.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
+[Tasks]
+Name: "trayautostart"; Description: "Uruchamiaj ikonę stanu w zasobniku systemowym przy logowaniu do Windows"; GroupDescription: "Zasobnik systemowy:"
+
 [Files]
 Source: "{#SourceDir}\roger-tls-proxy.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\roger-tls-proxy-tray.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\proxy-tls\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
+[Registry]
+Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "RogerTlsProxyTray"; ValueData: """{app}\roger-tls-proxy-tray.exe"""; Tasks: trayautostart; Flags: uninsdeletevalue
+
 [Icons]
+Name: "{group}\Roger PR Master TLS Proxy (ikona w zasobniku)"; Filename: "{app}\roger-tls-proxy-tray.exe"; WorkingDir: "{app}"
 Name: "{group}\Otwórz folder certyfikatów i konfiguracji"; Filename: "{app}"
 Name: "{group}\Podgląd logu (roger-tls-proxy.log)"; Filename: "notepad.exe"; Parameters: """{app}\roger-tls-proxy.log"""
 Name: "{group}\Pokaż odcisk SHA-256 certyfikatu"; Filename: "{cmd}"; Parameters: "/k """"{app}\roger-tls-proxy.exe"" fingerprint --cert ""{app}\server.crt"""""; IconFilename: "{app}\roger-tls-proxy.exe"
 Name: "{group}\{cm:UninstallProgram,Roger PR Master TLS Proxy}"; Filename: "{uninstallexe}"
+
+[Run]
+Filename: "{app}\roger-tls-proxy-tray.exe"; WorkingDir: "{app}"; Description: "Uruchom ikonę stanu w zasobniku systemowym"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [Code]
 var
@@ -97,6 +108,7 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;
 begin
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM roger-tls-proxy-tray.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec(ExpandConstant('{sys}\sc.exe'), 'stop RogerTlsProxy', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Sleep(1200);
   Result := '';
@@ -206,6 +218,7 @@ begin
 
   if CurUninstallStep = usUninstall then
   begin
+    RunHidden(ExpandConstant('{sys}\taskkill.exe'), '/F /IM roger-tls-proxy-tray.exe');
     RunHidden(ScPath, 'stop RogerTlsProxy');
     Sleep(1000);
     RunHidden(ScPath, 'delete RogerTlsProxy');
