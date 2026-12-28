@@ -27,6 +27,14 @@ Powód jest prosty: fabryczny **Roger Remote Monitor** jest po prostu tragicznym
 - pozwala szybko i bez błędów zarządzać użytkownikami oraz kartami (także z fizycznego czytnika USB **RUD-2**),
 - daje czytelny podgląd zdarzeń na żywo (SSE), trwałą historię w SQLite, dziennik audytu oraz role i nowoczesne uwierzytelnianie (2FA TOTP + Passkey/FIDO2).
 
+### Jak powstał ten projekt (AI & Reverse Engineering)
+
+Cały kod źródłowy projektu — panel WWW (React + Node.js + SQLite), proxy szyfrujące TLS 1.3 / mTLS (Go), wieloplatformowy agent czytnika USB RUD-2 (Python), ikony w zasobniku systemowym, instalatory Windows (Inno Setup 6) oraz pipeline CI/CD — został **w całości napisany przez AI** pod kierunkiem autora (definiowanie wymagań, przeglądy i testy na żywym sprzęcie).
+
+Również sama komunikacja z systemem **Roger RACS 4** — zarówno binarny protokół TCP serwera **PR Master** (`64181`), jak i protokół USB HID czytnika biurkowego **Roger RUD-2** (`VID 0x23E7 / PID 0x0006`) — została **w całości rozpracowana metodą inżynierii wstecznej (reverse engineering) przez AI**, bez dostępu do oficjalnego SDK ani zamkniętej dokumentacji producenta (wyłącznie na podstawie przechwyconych przez autora zrzutów ruchu sieciowego i testów na fizycznym sprzęcie).
+
+> **Uwaga:** ponieważ protokół PR Master jest nieudokumentowany, przed użyciem w środowisku produkcyjnym zweryfikuj działanie na własnej instalacji i utrzymuj regularne kopie zapasowe bazy PR Master.
+
 ---
 
 ## Najważniejsze funkcje
