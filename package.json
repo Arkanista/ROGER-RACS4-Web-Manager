@@ -1,0 +1,25 @@
+{
+  "name": "roger-racs4-web-manager",
+  "version": "1.0.0",
+  "description": "Nowoczesny panel WWW do zarządzania systemem kontroli dostępu Roger RACS 4 (PR Master) i czytnikiem USB RUD-2",
+  "type": "module",
+  "scripts": {
+    "install:all": "npm --prefix web/server install && npm --prefix web/client install",
+    "build": "npm --prefix web/client run build",
+    "start": "npm --prefix web/server start",
+    "dev:server": "node --watch web/server/index.js",
+    "dev:client": "npm --prefix web/client run dev"
+  },
+  "keywords": [
+    "roger",
+    "racs4",
+    "pr-master",
+    "access-control",
+    "rud-2",
+    "webauthn",
+    "passkey",
+    "2fa"
+  ],
+  "author": "Arkanista",
+  "license": "MIT"
+}

@@ -1,0 +1,32 @@
+# Zależności Node.js
+node_modules/
+
+# Zbudowane pliki frontendu produkcyjnego
+web/client/dist/
+
+# Konfiguracje lokalne i sekrety runtime
+web/server/config.json
+web/server/data/
+web/server/uploads/
+agent/agent_config.json
+agent/.agent_token
+.env
+.env.*
+
+# Lokalne bazy danych SQLite
+*.sqlite
+*.sqlite-journal
+*.sqlite3
+*.db
+
+# Logi i pliki tymczasowe
+*.log
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.venv/
+.DS_Store
+Thumbs.db
+tmp/
+scratch/

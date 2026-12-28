@@ -1,0 +1,8 @@
+{
+  "serverUrl": "wss://roger.twojadomena.pl/ws/reader-agent",
+  "serverFallbackHttp": "https://roger.twojadomena.pl/api/reader/push-card",
+  "workstationName": "Stanowisko 1",
+  "verifySsl": true,
+  "device": "auto",
+  "alwaysListen": true
+}

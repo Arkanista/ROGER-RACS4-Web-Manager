@@ -1,0 +1,298 @@
+#!/bin/bash
+# ==============================================================================
+# Interaktywny instalator: ROGER RACS4 Web Manager
+# Obsługiwane systemy: Debian 12/13, Ubuntu 22.04/24.04, kontenery Proxmox LXC
+# Konfiguruje: Node.js 22 LTS, build frontendu, systemd, Nginx (HTTPS + WS + SSE)
+# ==============================================================================
+set -e
+
+GREEN='\033[0;32m'
+BLUE='\033[0;34m'
+YELLOW='\033[1;33m'
+RED='\033[0;31m'
+NC='\033[0m'
+
+SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SERVICE_NAME="roger-web-manager"
+ENV_DIR="/etc/${SERVICE_NAME}"
+ENV_FILE="${ENV_DIR}/agent.env"
+SERVICE_FILE="/etc/systemd/system/${SERVICE_NAME}.service"
+NGINX_SITE="/etc/nginx/sites-available/${SERVICE_NAME}"
+NGINX_LINK="/etc/nginx/sites-enabled/${SERVICE_NAME}"
+SSL_DIR="/etc/nginx/ssl"
+
+echo -e "${BLUE}======================================================================${NC}"
+echo -e "${BLUE}   INSTALATOR: ROGER RACS4 Web Manager${NC}"
+echo -e "${BLUE}   System: Debian / Ubuntu / Proxmox LXC (Nginx + HTTPS + systemd)${NC}"
+echo -e "${BLUE}======================================================================${NC}\n"
+
+if [ "$EUID" -ne 0 ]; then
+  echo -e "${RED}[BŁĄD] Uruchom instalator jako root: sudo ./install.sh${NC}"
+  exit 1
+fi
+
+if ! command -v apt-get >/dev/null 2>&1; then
+  echo -e "${RED}[BŁĄD] Ten instalator wymaga menedżera pakietów apt-get (Debian/Ubuntu).${NC}"
+  echo -e "Dla innych systemów skorzystaj z instrukcji ręcznej w README.md."
+  exit 1
+fi
+
+# 1. Pytania konfiguracyjne
+DEFAULT_IP="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
+DEFAULT_DOMAIN="${DEFAULT_IP:-roger.local}"
+
+read -r -p "Katalog instalacji [/opt/roger-racs4-web-manager]: " INSTALL_DIR
+INSTALL_DIR="${INSTALL_DIR:-/opt/roger-racs4-web-manager}"
+
+read -r -p "Domena lub IP serwera panelu [${DEFAULT_DOMAIN}]: " SERVER_HOST
+SERVER_HOST="${SERVER_HOST:-$DEFAULT_DOMAIN}"
+
+read -r -p "Port aplikacji Node.js [3005]: " WEB_PORT
+WEB_PORT="${WEB_PORT:-3005}"
+
+echo ""
+echo -e "${YELLOW}--- Konfiguracja połączenia z Roger PR Master ---${NC}"
+read -r -p "Adres IP serwera Roger PR Master (np. 192.168.1.100): " ROGER_HOST
+read -r -p "Port TCP protokołu Remote Monitor [64181]: " ROGER_PORT
+ROGER_PORT="${ROGER_PORT:-64181}"
+read -r -p "Login operatora PR Master [ADMIN]: " ROGER_USER
+ROGER_USER="${ROGER_USER:-ADMIN}"
+read -r -s -p "Hasło operatora PR Master: " ROGER_PASS
+echo ""
+
+echo ""
+echo -e "${YELLOW}--- Bezpieczeństwo panelu WWW ---${NC}"
+read -r -s -p "Początkowe hasło dla konta 'admin' (Enter = wygeneruj losowe): " ADMIN_PASS
+echo ""
+GENERATED_ADMIN_PASS=false
+if [ -z "$ADMIN_PASS" ]; then
+  ADMIN_PASS="$(openssl rand -base64 15 | tr -d '=+/' | cut -c1-16)"
+  GENERATED_ADMIN_PASS=true
+fi
+
+read -r -p "Wygenerować token AGENT_TOKEN do zabezpieczenia czytnika USB RUD-2? (t/n) [t]: " GEN_TOKEN_ANS
+GEN_TOKEN_ANS="${GEN_TOKEN_ANS:-t}"
+AGENT_TOKEN=""
+if [[ "$GEN_TOKEN_ANS" =~ ^[tTyY]$ ]]; then
+  AGENT_TOKEN="$(openssl rand -hex 32)"
+fi
+
+# 2. Instalacja pakietów systemowych i Node.js 22 LTS
+echo -e "\n${YELLOW}[1/6] Instalacja pakietów systemowych (curl, nginx, openssl)...${NC}"
+apt-get update -y
+apt-get install -y curl ca-certificates gnupg nginx openssl
+
+NODE_MAJOR=0
+if command -v node >/dev/null 2>&1; then
+  NODE_MAJOR="$(node -v | sed 's/^v//' | cut -d. -f1)"
+fi
+if [ "${NODE_MAJOR:-0}" -lt 22 ]; then
+  echo -e "${YELLOW}[2/6] Instalacja Node.js 22 LTS (wymagany dla node:sqlite)...${NC}"
+  curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+  apt-get install -y nodejs
+else
+  echo -e "${GREEN}[2/6] Wykryto kompatybilną wersję Node.js: $(node -v)${NC}"
+fi
+
+# 3. Kopiowanie aplikacji do katalogu docelowego
+echo -e "\n${YELLOW}[3/6] Kopiowanie plików aplikacji do ${INSTALL_DIR}...${NC}"
+mkdir -p "${INSTALL_DIR}"
+if [ "$(realpath "$SRC_DIR")" != "$(realpath "$INSTALL_DIR")" ]; then
+  tar -C "$SRC_DIR" \
+    --exclude='node_modules' \
+    --exclude='web/client/dist' \
+    --exclude='.git' \
+    --exclude='web/server/config.json' \
+    --exclude='web/server/data' \
+    --exclude='web/server/uploads' \
+    --exclude='*.sqlite*' \
+    -cf - . | tar -C "$INSTALL_DIR" -xf -
+fi
+
+mkdir -p "${INSTALL_DIR}/web/server/data" "${INSTALL_DIR}/web/server/uploads/avatars"
+
+# Zapis config.json (tylko jeśli jeszcze nie istnieje lub użytkownik poda host)
+CONFIG_FILE="${INSTALL_DIR}/web/server/config.json"
+if [ ! -f "$CONFIG_FILE" ] || [ -n "$ROGER_HOST" ]; then
+  ROGER_HOST_ESC="$(printf '%s' "$ROGER_HOST" | sed 's/\\/\\\\/g; s/"/\\"/g')"
+  ROGER_USER_ESC="$(printf '%s' "$ROGER_USER" | sed 's/\\/\\\\/g; s/"/\\"/g')"
+  ROGER_PASS_ESC="$(printf '%s' "$ROGER_PASS" | sed 's/\\/\\\\/g; s/"/\\"/g')"
+  umask 077
+  cat > "$CONFIG_FILE" << EOF
+{
+  "webPort": ${WEB_PORT},
+  "rogerHost": "${ROGER_HOST_ESC}",
+  "rogerPort": ${ROGER_PORT},
+  "username": "${ROGER_USER_ESC}",
+  "password": "${ROGER_PASS_ESC}"
+}
+EOF
+  chmod 600 "$CONFIG_FILE"
+  umask 022
+fi
+
+# Plik środowiskowy (AGENT_TOKEN, hasło startowe admina)
+mkdir -p "$ENV_DIR"
+chmod 700 "$ENV_DIR"
+umask 077
+{
+  echo "NODE_ENV=production"
+  echo "PORT=${WEB_PORT}"
+  echo "APP_URL=https://${SERVER_HOST}"
+  if [ -n "$AGENT_TOKEN" ]; then
+    echo "AGENT_TOKEN=${AGENT_TOKEN}"
+  fi
+  if [ ! -f "${INSTALL_DIR}/web/server/roger.sqlite" ]; then
+    echo "ADMIN_INITIAL_PASSWORD=${ADMIN_PASS}"
+  fi
+} > "$ENV_FILE"
+chmod 600 "$ENV_FILE"
+umask 022
+
+# 4. Instalacja zależności i budowanie frontendu
+echo -e "\n${YELLOW}[4/6] Instalacja zależności npm i budowanie frontendu...${NC}"
+(cd "${INSTALL_DIR}/web/server" && npm install --omit=dev --no-audit --no-fund)
+(cd "${INSTALL_DIR}/web/client" && npm install --no-audit --no-fund && npm run build)
+
+# 5. Konfiguracja SSL i Nginx
+echo -e "\n${YELLOW}[5/6] Konfiguracja Nginx (HTTPS, WebSocket, SSE)...${NC}"
+mkdir -p "$SSL_DIR"
+if [ -f "/etc/letsencrypt/live/${SERVER_HOST}/fullchain.pem" ]; then
+  CERT_PATH="/etc/letsencrypt/live/${SERVER_HOST}/fullchain.pem"
+  KEY_PATH="/etc/letsencrypt/live/${SERVER_HOST}/privkey.pem"
+else
+  CERT_PATH="${SSL_DIR}/roger.crt"
+  KEY_PATH="${SSL_DIR}/roger.key"
+  if [ ! -f "$CERT_PATH" ] || [ ! -f "$KEY_PATH" ]; then
+    openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+      -keyout "$KEY_PATH" \
+      -out "$CERT_PATH" \
+      -subj "/CN=${SERVER_HOST}" >/dev/null 2>&1
+    chmod 600 "$KEY_PATH"
+  fi
+fi
+
+cat > "$NGINX_SITE" << EOF
+server {
+    listen 80;
+    listen [::]:80;
+    server_name ${SERVER_HOST} _;
+    return 301 https://\$host\$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name ${SERVER_HOST} _;
+
+    ssl_certificate ${CERT_PATH};
+    ssl_certificate_key ${KEY_PATH};
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers HIGH:!aNULL:!MD5;
+
+    client_max_body_size 15M;
+
+    # WebSocket dla agenta czytnika kart USB RUD-2
+    location /ws/ {
+        proxy_pass http://127.0.0.1:${WEB_PORT};
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade \$http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_read_timeout 86400s;
+        proxy_send_timeout 86400s;
+    }
+
+    # Server-Sent Events (SSE) bez buforowania
+    location /api/events {
+        proxy_pass http://127.0.0.1:${WEB_PORT};
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_buffering off;
+        proxy_cache off;
+        chunked_transfer_encoding off;
+        proxy_read_timeout 86400s;
+    }
+
+    # Główny ruch aplikacji
+    location / {
+        proxy_pass http://127.0.0.1:${WEB_PORT};
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+}
+EOF
+
+rm -f /etc/nginx/sites-enabled/default
+ln -sf "$NGINX_SITE" "$NGINX_LINK"
+nginx -t
+
+# 6. Konfiguracja usługi systemd
+echo -e "\n${YELLOW}[6/6] Rejestracja i uruchamianie usługi ${SERVICE_NAME}...${NC}"
+cat > "$SERVICE_FILE" << EOF
+[Unit]
+Description=ROGER RACS4 Web Manager
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=${INSTALL_DIR}/web/server
+EnvironmentFile=-${ENV_FILE}
+ExecStart=/usr/bin/node index.js
+Restart=always
+RestartSec=3
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+systemctl daemon-reload
+systemctl enable "${SERVICE_NAME}"
+systemctl enable nginx
+systemctl restart "${SERVICE_NAME}"
+systemctl restart nginx
+
+sleep 2
+
+# Po pierwszym utworzeniu bazy usuń hasło startowe z pliku środowiskowego
+if [ -f "${INSTALL_DIR}/web/server/roger.sqlite" ]; then
+  sed -i '/^ADMIN_INITIAL_PASSWORD=/d' "$ENV_FILE"
+fi
+
+if systemctl is-active --quiet "${SERVICE_NAME}"; then
+  echo -e "\n${GREEN}======================================================================${NC}"
+  echo -e "${GREEN}   INSTALACJA ZAKOŃCZONA POMYŚLNIE!${NC}"
+  echo -e "${GREEN}   Adres panelu:    https://${SERVER_HOST}${NC}"
+  echo -e "${GREEN}   Katalog:         ${INSTALL_DIR}${NC}"
+  echo -e "${GREEN}   Konfiguracja:    ${CONFIG_FILE}${NC}"
+  echo -e "${GREEN}   Zmienne/tokeny:  ${ENV_FILE}${NC}"
+  echo -e "${GREEN}   Login panelu:    admin${NC}"
+  if [ "$GENERATED_ADMIN_PASS" = true ]; then
+    echo -e "${YELLOW}   Hasło tymczasowe: ${ADMIN_PASS}  (zapisz i zmień po zalogowaniu!)${NC}"
+  fi
+  if [ -n "$AGENT_TOKEN" ]; then
+    echo -e "${YELLOW}   AGENT_TOKEN:     ${AGENT_TOKEN}${NC}"
+    echo -e "   (wprowadź ten token podczas instalacji agenta czytnika RUD-2)"
+  fi
+  echo -e "${GREEN}   Logi usługi:     journalctl -u ${SERVICE_NAME} -f${NC}"
+  echo -e "${GREEN}======================================================================${NC}\n"
+  echo -e "Wskazówka: Aby korzystać z Passkey / FIDO2 bez ostrzeżeń przeglądarki,"
+  echo -e "ustaw domenę z certyfikatem SSL Let's Encrypt (np. przez certbot)."
+else
+  echo -e "\n${RED}[UWAGA] Usługa ${SERVICE_NAME} nie wystartowała. Sprawdź logi:${NC}"
+  journalctl -u "${SERVICE_NAME}" -n 25 --no-pager
+  exit 1
+fi

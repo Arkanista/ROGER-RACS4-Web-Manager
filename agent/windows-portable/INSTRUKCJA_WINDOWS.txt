@@ -1,0 +1,29 @@
+======================================================================
+   ROGER RUD-2 USB READER AGENT — WERSJA PORTABLE DLA WINDOWS 10/11
+======================================================================
+
+Ta wersja NIE wymaga instalatora systemowego ani uprawnien administratora.
+Wymagany jest jedynie Python 3 (z zaznaczona opcja "Add Python to PATH").
+
+INSTRUKCJA KROK PO KROKU:
+
+1. Wypakuj ten katalog do wybranego miejsca, np. C:\RogerRUD2Agent\
+2. Podlacz czytnik USB Roger RUD-2 do komputera (Windows rozpoznaje go
+   automatycznie jako standardowe urzadzenie USB HID).
+3. Uruchom dwukrotnie plik: configure.bat
+   - podaj adres serwera panelu (np. https://roger.twojadomena.pl)
+   - podaj nazwe stanowiska (np. Stanowisko 1)
+   - wpisz "t" dla certyfikatu Let's Encrypt lub "n" dla samopodpisanego
+   - wklej token AGENT_TOKEN z serwera (jesli jest wymagany)
+4. (Opcjonalnie) Przetestuj sam czytnik uruchamiajac: test_reader.bat
+   Po przylozeniu karty w oknie pojawia sie kody HEX, 40-bit, 24-bit i Wiegand.
+5. Uruchom: start_agent.bat
+   - przy pierwszym uruchomieniu automatycznie utworzy lokalne .venv
+     i zainstaluje pakiety (hidapi, websockets, requests)
+   - w oknie konsoli powinien pojawic sie komunikat:
+     [AGENT] POŁĄCZONO Z SERWEREM ROGER
+6. Aby uruchamiac agenta cicho w tle (bez czarnego okna konsoli):
+   - uzyj pliku: start_agent_background.vbs
+   - aby wlaczal sie automatycznie przy starcie Windows:
+     nacisnij Win+R, wpisz: shell:startup, zatwierdz Enter
+     i wklej tam SKROT do pliku start_agent_background.vbs
