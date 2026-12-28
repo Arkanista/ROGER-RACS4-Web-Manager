@@ -98,9 +98,20 @@ Instalator `install.sh` automatycznie:
 1. Zapyta o katalog instalacji, domenę/IP, dane połączenia do PR Master oraz hasło startowe konta `admin`.
 2. Opcjonalnie wygeneruje bezpieczny token `AGENT_TOKEN` dla czytnika USB RUD-2.
 3. Zainstaluje pakiety systemowe (`nginx`, `openssl`, `curl`) i **Node.js 22 LTS** (jeśli brak).
-4. Zapisze `web/server/config.json` (`chmod 600`) oraz `/etc/roger-racs4-web-manager/agent.env` (`chmod 600`).
+4. Zapisze `web/server/config.json` (`chmod 600`) oraz `/etc/roger-web-manager/agent.env` (`chmod 600`).
 5. Zainstaluje zależności `npm` i zbuduje produkcyjny frontend (`vite build`).
 6. Skonfiguruje Nginx (HTTPS, przekierowanie z portu 80, WebSocket `/ws/`, SSE `/api/events`) oraz usługę `systemd` `roger-web-manager.service`.
+
+### Pierwsze logowanie do panelu WWW
+
+Po zakończeniu instalacji otwórz w przeglądarce `https://<domena-lub-IP-serwera>` i zaloguj się na konto administratora:
+
+- **Login:** `admin`
+- **Hasło (zależnie od sposobu instalacji):**
+  - **Instalacja automatyczna (`sudo ./install.sh`):** hasło wpisane w kreatorze albo losowe 16-znakowe hasło wygenerowane przez `openssl` i **wyświetlone na ekranie w podsumowaniu instalacji** (po utworzeniu bazy SQLite zmienna `ADMIN_INITIAL_PASSWORD` jest automatycznie usuwana z `/etc/roger-web-manager/agent.env`).
+  - **Uruchomienie ręczne bez ustawionej zmiennej `ADMIN_INITIAL_PASSWORD`:** domyślne tymczasowe hasło to **`admin123`**.
+
+> **Uwaga:** konto `admin` z powyższym hasłem jest tworzone tylko przy pierwszym starcie (gdy w bazie `web/server/roger.sqlite` nie ma jeszcze użytkownika `admin`). **Od razu po pierwszym zalogowaniu zmień hasło** w oknie **Moje konto**, a następnie włącz **2FA (TOTP)** lub zarejestruj klucz **Passkey / FIDO2**.
 
 ---
 
