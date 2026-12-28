@@ -9,10 +9,12 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"log"
 	"math"
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -20,7 +22,7 @@ import (
 )
 
 var (
-	appVersion  = "1.2.3"
+	appVersion  = "1.2.4"
 	buildCommit = "dev"
 	buildDate   = "unknown"
 )
@@ -57,6 +59,8 @@ const (
 	mfGrayed    = 0x00000001
 	mfSeparator = 0x00000800
 
+	tpmLeftAlign   = 0x0000
+	tpmBottomAlign = 0x0020
 	tpmRightButton = 0x0002
 	tpmReturnCmd   = 0x0100
 	tpmNonotify    = 0x0080
@@ -93,7 +97,7 @@ var (
 	gdi32    = syscall.NewLazyDLL("gdi32.dll")
 
 	procCreateMutexW         = kernel32.NewProc("CreateMutexW")
-	procGetLastError         = kernel32.NewProc("GetLastError")
+	procCloseHandle          = kernel32.NewProc("CloseHandle")
 	procGetModuleHandleW     = kernel32.NewProc("GetModuleHandleW")
 	procGlobalAlloc          = kernel32.NewProc("GlobalAlloc")
 	procGlobalLock           = kernel32.NewProc("GlobalLock")
@@ -239,6 +243,7 @@ type trayApp struct {
 	listenPort     string
 	requireMtls    bool
 	lastRunningSet bool
+	menuOpen       bool
 }
 
 var app *trayApp
@@ -360,18 +365,54 @@ func setClipboardText(text string) bool {
 	return true
 }
 
-func shellExec(verb, file, params, dir string) {
-	var verbPtr, paramsPtr, dirPtr uintptr
-	if verb != "" {
-		verbPtr = uintptr(unsafe.Pointer(utf16Ptr(verb)))
+func setupTrayLog() func() {
+	logDir := os.Getenv("LOCALAPPDATA")
+	if logDir == "" {
+		logDir = os.TempDir()
 	}
+	logDir = filepath.Join(logDir, "RogerTlsProxy")
+	if err := os.MkdirAll(logDir, 0o755); err != nil {
+		return func() {}
+	}
+	logPath := filepath.Join(logDir, "tray.log")
+	const maxLogBytes = 1 * 1024 * 1024 // 1 MB
+	if info, err := os.Stat(logPath); err == nil && info.Size() > maxLogBytes {
+		backup := logPath + ".old"
+		_ = os.Remove(backup)
+		_ = os.Rename(logPath, backup)
+	}
+	lf, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return func() {}
+	}
+	log.SetOutput(lf)
+	return func() { _ = lf.Close() }
+}
+
+func shellExec(verb, file, params, dir string) {
+	var verbU16, paramsU16, dirU16 *uint16
+	if verb != "" {
+		verbU16 = utf16Ptr(verb)
+	}
+	fileU16 := utf16Ptr(file)
 	if params != "" {
-		paramsPtr = uintptr(unsafe.Pointer(utf16Ptr(params)))
+		paramsU16 = utf16Ptr(params)
 	}
 	if dir != "" {
-		dirPtr = uintptr(unsafe.Pointer(utf16Ptr(dir)))
+		dirU16 = utf16Ptr(dir)
 	}
-	procShellExecuteW.Call(0, verbPtr, uintptr(unsafe.Pointer(utf16Ptr(file))), paramsPtr, dirPtr, swShowNormal)
+	procShellExecuteW.Call(
+		0,
+		uintptr(unsafe.Pointer(verbU16)),
+		uintptr(unsafe.Pointer(fileU16)),
+		uintptr(unsafe.Pointer(paramsU16)),
+		uintptr(unsafe.Pointer(dirU16)),
+		swShowNormal,
+	)
+	runtime.KeepAlive(verbU16)
+	runtime.KeepAlive(fileU16)
+	runtime.KeepAlive(paramsU16)
+	runtime.KeepAlive(dirU16)
 }
 
 func blendPx(dst [4]float64, r, g, b, a float64) [4]float64 {
@@ -573,6 +614,12 @@ func (a *trayApp) refreshStatus() {
 }
 
 func (a *trayApp) showContextMenu() {
+	if a.menuOpen {
+		return
+	}
+	a.menuOpen = true
+	defer func() { a.menuOpen = false }()
+
 	a.refreshStatus()
 	hMenu, _, _ := procCreatePopupMenu.Call()
 	if hMenu == 0 {
@@ -619,7 +666,7 @@ func (a *trayApp) showContextMenu() {
 	var pt point
 	procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
 	procSetForegroundWindow.Call(a.hwnd)
-	cmd, _, _ := procTrackPopupMenu.Call(hMenu, tpmRightButton|tpmReturnCmd|tpmNonotify, uintptr(pt.X), uintptr(pt.Y), 0, a.hwnd, 0)
+	cmd, _, _ := procTrackPopupMenu.Call(hMenu, tpmLeftAlign|tpmBottomAlign|tpmRightButton|tpmReturnCmd|tpmNonotify, uintptr(pt.X), uintptr(pt.Y), 0, a.hwnd, 0)
 	procPostMessageW.Call(a.hwnd, 0, 0, 0)
 
 	if cmd != 0 {
@@ -682,7 +729,9 @@ func wndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		}
 		return 0
 	case wmTimer:
-		app.refreshStatus()
+		if app != nil && !app.menuOpen {
+			app.refreshStatus()
+		}
 		return 0
 	case wmCommand:
 		app.handleMenuCommand(wParam & 0xFFFF)
@@ -701,13 +750,30 @@ func wndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 }
 
 func main() {
-	// Single-instance mutex
-	mutex, _, _ := procCreateMutexW.Call(0, 1, uintptr(unsafe.Pointer(utf16Ptr(`Local\RogerTlsProxyTrayMutex`))))
-	if mutex != 0 {
-		lastErr, _, _ := procGetLastError.Call()
-		if lastErr == errorAlreadyExists {
-			return
+	// Zablokuj goroutine główną na jednym wątku OS — wymagane przez Win32 HWND / GetMessageW
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	cleanupLog := setupTrayLog()
+	defer cleanupLog()
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("[PANIC] %v", r)
 		}
+	}()
+
+	// Single-instance mutex (błąd ERROR_ALREADY_EXISTS odczytywany z callErr)
+	mutexName := utf16Ptr(`Local\RogerTlsProxyTrayMutex`)
+	mutex, _, callErr := procCreateMutexW.Call(0, 1, uintptr(unsafe.Pointer(mutexName)))
+	runtime.KeepAlive(mutexName)
+	if callErr == syscall.Errno(errorAlreadyExists) {
+		if mutex != 0 {
+			procCloseHandle.Call(mutex)
+		}
+		return
+	}
+	if mutex != 0 {
+		defer procCloseHandle.Call(mutex)
 	}
 
 	exePath, err := os.Executable()
@@ -715,6 +781,8 @@ func main() {
 	if err == nil {
 		baseDir = filepath.Dir(exePath)
 	}
+	log.Printf("[TRAY v%s] Start (dir=%s)", appVersion, baseDir)
+	defer log.Printf("[TRAY v%s] Zamknięto", appVersion)
 
 	port, reqMtls := readProxyConfig(baseDir)
 	running, svcMode := checkStatus(port)
