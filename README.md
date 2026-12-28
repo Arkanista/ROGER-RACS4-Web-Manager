@@ -13,7 +13,7 @@
 > **Projekt Ci pomógł i oszczędził czas?** Postaw mi kawę, aby wesprzeć dalszy rozwój:
 > **[buymeacoffee.com/arkanis](https://buymeacoffee.com/arkanis)** — dziękuję za wsparcie!
 
-**ROGER RACS4 Web Manager** to nowoczesny, lekki panel WWW (Node.js + React + SQLite) do codziennego zarządzania systemem kontroli dostępu **Roger RACS 4 (PR Master)** z przeglądarki — z wbudowanym konfiguratorem połączenia z PR Master oraz agentem do obsługi czytnika biurkowego USB **Roger RUD-2** (Linux i Windows).
+**ROGER RACS4 Web Manager** to nowoczesny, lekki panel WWW (Node.js + React + SQLite) do codziennego zarządzania systemem kontroli dostępu **Roger RACS 4 (PR Master)** z przeglądarki — z wbudowanym konfiguratorem połączenia z PR Master, **proxy szyfrującym TLS 1.3 / mTLS** (ponieważ fabryczny protokół PR Master ↔ Remote Monitor **nie ma żadnego szyfrowania**) oraz agentem do obsługi czytnika biurkowego USB **Roger RUD-2** (Linux i Windows).
 
 ---
 
@@ -39,8 +39,11 @@ Również sama komunikacja z systemem **Roger RACS 4** — zarówno binarny prot
 
 ## Najważniejsze funkcje
 
+- **Proxy szyfrujące TLS 1.3 / mTLS (`roger-tls-proxy`):**
+  - **PR Master nie szyfruje komunikacji z Remote Monitor wcale** — fabryczny protokół TCP (`64181`) przesyła hasło operatora, kody PIN, numery kart i zdarzenia otwartym tekstem,
+  - dołączone lekkie proxy w Go (instalator Windows `setup.exe` jako usługa systemowa + ikona w zasobniku) szyfruje cały ruch między PR Master a serwerem WWW przez **TLS 1.3 + mTLS** (z opcjonalnym przypięciem odcisku SHA-256).
 - **Konfigurator połączenia z Roger PR Master w panelu WWW:**
-  - dedykowane okno konfiguracji (adres IP/host, port TCP `64181`, login i zamaskowane hasło operatora),
+  - dedykowane okno konfiguracji (adres IP/host, port TCP `64443` przez proxy TLS lub `64181` nieszyfrowany, login, zamaskowane hasło operatora oraz wgrywanie certyfikatów `ca.crt`/`client.crt`/`client.key`),
   - przycisk **Testuj połączenie** z pomiarem czasu odpowiedzi (`ms`) i odczytem wersji PR Master bez przerywania aktywnego połączenia,
   - zapis do `web/server/config.json` (`chmod 600`) i natychmiastowe ponowne połączenie bez restartu serwera.
 - **Użytkownicy i karty zbliżeniowe:**
@@ -103,19 +106,22 @@ Instalator `install.sh` automatycznie:
 
 ## Konfiguracja połączenia z serwerem Roger PR Master (krok po kroku)
 
+> **WAŻNE (bezpieczeństwo):** Fabryczny **Roger PR Master** **wcale nie szyfruje** połączenia z aplikacją **Remote Monitor** (port TCP `64181`) — login, hasło operatora, numery kart i zdarzenia przechodzą przez sieć **otwartym tekstem**. W sieci produkcyjnej **zdecydowanie zalecamy zainstalowanie dołączonego proxy szyfrującego `roger-tls-proxy`** (TLS 1.3 + mTLS na serwerze Windows z PR Masterem) i łączenie panelu WWW przez szyfrowany port **`64443`** zamiast jawnego `64181` — patrz sekcja [Szyfrowanie połączenia z PR Master (Proxy TLS 1.3 / mTLS na Windows)](#szyfrowanie-połączenia-z-pr-master-proxy-tls-13--mtls-na-windows).
+
 ### Krok 1: Przygotowanie po stronie systemu Roger RACS 4
 1. Upewnij się, że usługa/program **PR Master** działa i ma włączony serwer zdalnego monitora TCP (**Remote Monitor**, domyślnie port `64181`).
 2. Sprawdź lub utwórz konto operatora w PR Master (np. `ADMIN` lub dedykowane konto z uprawnieniami do zarządzania użytkownikami i drzwiami).
-3. W zaporze sieciowej (Windows Firewall / router) zezwól na ruch przychodzący TCP na port `64181` z adresu IP serwera, na którym działa **ROGER RACS4 Web Manager**.
+3. *(Zalecane)* Zainstaluj na tym samym serwerze Windows proxy szyfrujące **[`roger-tls-proxy`](#szyfrowanie-połączenia-z-pr-master-proxy-tls-13--mtls-na-windows)** — otwórz w zaporze wyłącznie szyfrowany port **`64443`**, a po teście połączenia zablokuj zewnętrzny dostęp do jawnego portu `64181` (lokalne `127.0.0.1:64181` nadal będzie działać). *(Tylko do szybkiego testu w odizolowanej sieci możesz tymczasowo otworzyć `64181` dla IP serwera WWW.)*
 
 ### Krok 2: Konfiguracja w panelu WWW (zalecane)
 1. Zaloguj się do panelu na konto z rolą **ADMIN**.
 2. Kliknij segment statusu **PR Master** w górnym nagłówku *(lub otwórz **Opcje → Konfiguruj PR Master**)*.
 3. Wypełnij pola formularza:
    - **Adres IP lub nazwa hosta serwera PR Master** (np. `192.168.1.100`),
-   - **Port TCP** (domyślnie `64181`),
+   - **Port TCP** (`64443` przez szyfrowane proxy TLS — **zalecane**, lub nieszyfrowany `64181`),
    - **Login operatora PR Master** (np. `ADMIN`),
-   - **Hasło operatora PR Master** (domyślnie zasłonięte; puste przy edycji zachowuje dotychczasowe hasło).
+   - **Hasło operatora PR Master** (domyślnie zasłonięte; puste przy edycji zachowuje dotychczasowe hasło),
+   - *(dla proxy TLS)* zaznacz **Włącz szyfrowanie TLS** i wgraj pliki `ca.crt`, `client.crt` oraz `client.key` z `C:\Program Files\RogerTlsProxy\`.
 4. Kliknij **Testuj połączenie**, aby sprawdzić łączność TCP, wersję PR Master oraz poprawność loginu i hasła (czas odpowiedzi w `ms`).
 5. Kliknij **Zapisz i połącz** — konfiguracja trafi do `web/server/config.json` (`chmod 600`), a backend natychmiast nawiąże nowe połączenie.
 
@@ -391,6 +397,7 @@ Wersję uruchomionego serwera WWW można także sprawdzić przez endpoint `GET /
 
 ## Bezpieczeństwo po pierwszym uruchomieniu
 
+- [ ] **Zainstaluj proxy szyfrujące [`roger-tls-proxy`](#szyfrowanie-połączenia-z-pr-master-proxy-tls-13--mtls-na-windows)** na serwerze Windows z PR Masterem i po potwierdzeniu połączenia **TLS 1.3** zablokuj zewnętrzny dostęp do nieszyfrowanego portu TCP `64181` (PR Master nie szyfruje ruchu z Remote Monitor wcale).
 - [ ] Zaloguj się na konto `admin` i **zmień hasło** w oknie **Moje konto**.
 - [ ] Aktywuj **2FA (TOTP)** lub zarejestruj klucz **Passkey** i zapisz kody ratunkowe w bezpiecznym miejscu.
 - [ ] Dla użytkowników pracujących na co dzień utwórz osobne konta z rolą `OPERATOR` lub `VIEWER`.
