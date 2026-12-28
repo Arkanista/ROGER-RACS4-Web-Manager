@@ -11,6 +11,8 @@ import sys
 import time
 import json
 import ssl
+import socket
+import threading
 import asyncio
 import glob
 import inspect
@@ -20,7 +22,7 @@ import urllib3
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
-__version__ = "1.2.1"
+__version__ = "1.2.2"
 
 IS_WINDOWS = sys.platform == "win32"
 ROGER_VID = 0x23E7
@@ -76,6 +78,16 @@ def parse_args():
     return parser.parse_args()
 
 
+def _read_text_safe(path):
+    """Wczytuje plik tekstowy obsługując UTF-8 (również z BOM z PowerShell/Inno Setup) oraz Windows-1250."""
+    try:
+        with open(path, "r", encoding="utf-8-sig") as f:
+            return f.read()
+    except UnicodeDecodeError:
+        with open(path, "r", encoding="cp1250", errors="replace") as f:
+            return f.read()
+
+
 def load_agent_token(cfg, config_path):
     env_tok = os.environ.get("AGENT_TOKEN", "").strip()
     if env_tok:
@@ -90,30 +102,33 @@ def load_agent_token(cfg, config_path):
     for tok_path in candidates:
         if os.path.exists(tok_path):
             try:
-                with open(tok_path, "r", encoding="utf-8") as f:
-                    tok = f.read().strip()
-                    if tok:
-                        return tok
+                tok = _read_text_safe(tok_path).strip()
+                if tok:
+                    return tok
             except Exception as e:
-                print(f"[AGENT] Błąd odczytu {tok_path}: {e}")
+                print(f"[AGENT] Błąd odczytu {tok_path}: {e}", flush=True)
     return ""
 
 
 def load_config(config_path=DEFAULT_CONFIG_PATH):
+    default_host = (
+        os.environ.get("COMPUTERNAME")
+        or (os.uname().nodename if hasattr(os, "uname") else socket.gethostname())
+        or "Stanowisko 1"
+    )
     cfg = {
         "serverUrl": "wss://roger.twojadomena.pl/ws/reader-agent",
         "serverFallbackHttp": "https://roger.twojadomena.pl/api/reader/push-card",
-        "workstationName": os.environ.get("COMPUTERNAME") or os.uname().nodename if hasattr(os, "uname") else "Stanowisko 1",
+        "workstationName": default_host,
         "verifySsl": True,
         "device": "auto",
         "alwaysListen": True,
     }
     if os.path.exists(config_path):
         try:
-            with open(config_path, "r", encoding="utf-8") as f:
-                cfg.update(json.load(f))
+            cfg.update(json.loads(_read_text_safe(config_path)))
         except Exception as e:
-            print(f"[AGENT] Błąd odczytu {config_path}: {e}")
+            print(f"[AGENT] Błąd odczytu {config_path}: {e}", flush=True)
     return cfg
 
 
@@ -136,22 +151,32 @@ def find_roger_device_linux():
     return None
 
 
-def find_roger_device_windows():
+def find_roger_devices_windows():
     if hid is None:
-        return None
+        return []
+    matches = []
     try:
         devices = hid.enumerate(ROGER_VID, ROGER_PID)
         if devices:
-            return devices[0]
-        # Awaryjnie szukaj po nazwie produktu / producenta
-        for d in hid.enumerate():
-            prod = str(d.get("product_string") or "").lower()
-            mfg = str(d.get("manufacturer_string") or "").lower()
-            if "roger" in mfg or "rud-2" in prod or "rud2" in prod:
-                return d
+            matches = list(devices)
+        else:
+            # Awaryjnie szukaj po nazwie produktu / producenta
+            for d in hid.enumerate():
+                prod = str(d.get("product_string") or "").lower()
+                mfg = str(d.get("manufacturer_string") or "").lower()
+                if "roger" in mfg or "rud-2" in prod or "rud2" in prod:
+                    matches.append(d)
     except Exception as e:
         print(f"[AGENT] Błąd skanowania urządzeń HID (Windows): {e}", flush=True)
-    return None
+        return []
+    # Priorytet dla interfejsów vendor-defined HID (usage_page >= 0xFF00)
+    matches.sort(key=lambda d: (0 if (d.get("usage_page") or 0) >= 0xFF00 else 1, d.get("interface_number") or 0))
+    return matches
+
+
+def find_roger_device_windows():
+    devs = find_roger_devices_windows()
+    return devs[0] if devs else None
 
 
 def parse_rud2_response(resp_bytes):
@@ -207,6 +232,8 @@ class RogerAgent:
         self.last_card_hex = None
         self.last_card_time = 0
         self._last_open_warn = 0
+        self._hw_lock = threading.Lock()
+        self._reconnect_now = False
 
     def reload_config(self):
         self.config = load_config(self.config_path)
@@ -227,6 +254,7 @@ class RogerAgent:
 
     async def reconnect(self):
         self.reload_config()
+        self._reconnect_now = True
         ws = self.ws
         if ws is not None:
             try:
@@ -277,32 +305,45 @@ class RogerAgent:
                 print("[AGENT BŁĄD] Brak biblioteki hidapi (uruchom: pip install hidapi).", flush=True)
                 self._last_open_warn = now
             return None
-        info = find_roger_device_windows()
-        if not info:
+        infos = find_roger_devices_windows()
+        if not infos:
             now = time.time()
             if now - self._last_open_warn > 10:
                 print("[AGENT] Nie wykryto czytnika USB Roger RUD-2 (VID 23E7 / PID 0006). Oczekiwanie na podłączenie...", flush=True)
                 self._last_open_warn = now
             return None
-        try:
-            d = hid.device()
-            if info.get("path"):
-                d.open_path(info["path"])
-            else:
-                d.open(info.get("vendor_id", ROGER_VID), info.get("product_id", ROGER_PID))
-            d.set_nonblocking(False)
-            self.hid_dev = d
-            self.device = info.get("product_string") or "RUD-2 USB (Windows HID)"
-            print(f"[AGENT] Otwarto czytnik USB (Windows hidapi): {self.device}", flush=True)
-            return d
-        except Exception as e:
-            now = time.time()
-            if now - self._last_open_warn > 10:
-                print(f"[AGENT] Błąd otwierania czytnika USB na Windows: {e}", flush=True)
-                self._last_open_warn = now
-            return None
+        last_err = None
+        for info in infos:
+            d = None
+            try:
+                d = hid.device()
+                if info.get("path"):
+                    d.open_path(info["path"])
+                else:
+                    d.open(info.get("vendor_id", ROGER_VID), info.get("product_id", ROGER_PID))
+                d.set_nonblocking(False)
+                self.hid_dev = d
+                self.device = info.get("product_string") or "RUD-2 USB (Windows HID)"
+                print(f"[AGENT] Otwarto czytnik USB (Windows hidapi): {self.device}", flush=True)
+                return d
+            except Exception as e:
+                last_err = e
+                if d is not None:
+                    try:
+                        d.close()
+                    except Exception:
+                        pass
+        now = time.time()
+        if now - self._last_open_warn > 10:
+            print(f"[AGENT] Błąd otwierania czytnika USB na Windows: {last_err}", flush=True)
+            self._last_open_warn = now
+        return None
 
     def close_device(self):
+        with self._hw_lock:
+            self._close_device_unlocked()
+
+    def _close_device_unlocked(self):
         if self.fd is not None:
             try:
                 os.close(self.fd)
@@ -317,9 +358,10 @@ class RogerAgent:
             self.hid_dev = None
 
     def poll_hardware(self):
-        if IS_WINDOWS:
-            return self._poll_windows()
-        return self._poll_linux()
+        with self._hw_lock:
+            if IS_WINDOWS:
+                return self._poll_windows()
+            return self._poll_linux()
 
     def _poll_linux(self):
         if self.fd is None:
@@ -331,7 +373,7 @@ class RogerAgent:
         try:
             os.write(self.fd, packet)
         except Exception:
-            self.close_device()
+            self._close_device_unlocked()
             return None
 
         poll = select.poll()
@@ -345,7 +387,7 @@ class RogerAgent:
                 try:
                     resp = os.read(self.fd, 64)
                 except Exception:
-                    self.close_device()
+                    self._close_device_unlocked()
                     return None
                 return parse_rud2_response(resp)
         return None
@@ -357,24 +399,29 @@ class RogerAgent:
 
         cmd = b"\x01S00A1\x02\x03#"
         packet = cmd + b"\x00" * (64 - len(cmd))
+        written = -1
         try:
             # Windows hidapi wymaga wiodącego bajtu Report ID (0x00) dla raportów 64-bajtowych
             written = self.hid_dev.write(b"\x00" + packet)
-            if written <= 0:
-                self.hid_dev.write(packet)
+            if written is None or written <= 0:
+                written = self.hid_dev.write(packet)
         except Exception:
             try:
-                self.hid_dev.write(packet)
+                written = self.hid_dev.write(packet)
             except Exception:
-                self.close_device()
+                self._close_device_unlocked()
                 return None
+
+        if written is None or written <= 0:
+            self._close_device_unlocked()
+            return None
 
         try:
             resp = self.hid_dev.read(65, timeout_ms=80)
             if resp:
                 return parse_rud2_response(resp)
         except Exception:
-            self.close_device()
+            self._close_device_unlocked()
             return None
         return None
 
@@ -410,7 +457,8 @@ class RogerAgent:
                     req_headers = {}
                     if self.agent_token:
                         req_headers["X-Agent-Token"] = self.agent_token
-                    r = requests.post(
+                    r = await asyncio.to_thread(
+                        requests.post,
                         fallback,
                         json=payload,
                         headers=req_headers,
@@ -429,7 +477,7 @@ class RogerAgent:
             now = time.time()
             if self.config.get("alwaysListen", True) or (self.scan_active and now < self.scan_until):
                 try:
-                    hex_code = self.poll_hardware()
+                    hex_code = await asyncio.to_thread(self.poll_hardware)
                     if hex_code:
                         await self.send_card_to_server(hex_code)
                 except Exception as e:
@@ -442,17 +490,18 @@ class RogerAgent:
             await asyncio.sleep(0.08)
 
     async def ws_loop(self):
-        server_url = self.config.get("serverUrl", "wss://roger.twojadomena.pl/ws/reader-agent")
-        workstation = self.config.get("workstationName", "Stanowisko 1")
-
-        ssl_ctx = None
-        if server_url.startswith("wss://"):
-            ssl_ctx = ssl.create_default_context()
-            if not self.config.get("verifySsl", True):
-                ssl_ctx.check_hostname = False
-                ssl_ctx.verify_mode = ssl.CERT_NONE
-
         while self.running:
+            self._reconnect_now = False
+            server_url = self.config.get("serverUrl", "wss://roger.twojadomena.pl/ws/reader-agent")
+            workstation = self.config.get("workstationName", "Stanowisko 1")
+
+            ssl_ctx = None
+            if server_url.startswith("wss://"):
+                ssl_ctx = ssl.create_default_context()
+                if not self.config.get("verifySsl", True):
+                    ssl_ctx.check_hostname = False
+                    ssl_ctx.verify_mode = ssl.CERT_NONE
+
             url_with_param = f"{server_url}?name={requests.utils.quote(workstation)}"
             print(f"[AGENT] Łączenie z serwerem: {server_url} ...", flush=True)
             try:
@@ -499,9 +548,14 @@ class RogerAgent:
                             print(f"[AGENT] Błąd komunikatu serwera: {e}", flush=True)
 
             except Exception as e:
-                print(f"[AGENT] Utracono połączenie z serwerem ({e}). Ponawianie za 3s...", flush=True)
+                if self.running:
+                    print(f"[AGENT] Utracono połączenie z serwerem ({e}). Ponawianie...", flush=True)
+            finally:
                 self.ws = None
-                await asyncio.sleep(3)
+
+            if not self.running:
+                break
+            await asyncio.sleep(0.3 if self._reconnect_now else 3)
 
     def run_local_test(self):
         print("=" * 60)

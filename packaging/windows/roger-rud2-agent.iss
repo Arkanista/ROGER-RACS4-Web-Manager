@@ -45,6 +45,9 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "autostart"; Description: "Uruchamiaj agenta automatycznie w tle przy logowaniu do Windows"; GroupDescription: "Autostart:"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
+[Dirs]
+Name: "{app}"; Permissions: users-modify
+
 [Files]
 Source: "{#SourceDir}\roger-agent-tray.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\roger-agent.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -154,15 +157,33 @@ begin
     while (Length(RawUrl) > 0) and (RawUrl[Length(RawUrl)] = '/') do
       RawUrl := Copy(RawUrl, 1, Length(RawUrl) - 1);
 
+    if (Length(RawUrl) > 16) and (Lowercase(Copy(RawUrl, Length(RawUrl) - 15, 16)) = '/ws/reader-agent') then
+      RawUrl := Copy(RawUrl, 1, Length(RawUrl) - 16);
+
+    while (Length(RawUrl) > 0) and (RawUrl[Length(RawUrl)] = '/') do
+      RawUrl := Copy(RawUrl, 1, Length(RawUrl) - 1);
+
     if Pos('https://', Lowercase(RawUrl)) = 1 then
     begin
       BaseUrl := Copy(RawUrl, 9, Length(RawUrl));
       WsUrl := 'wss://' + BaseUrl + '/ws/reader-agent';
       HttpUrl := 'https://' + BaseUrl + '/api/reader/push-card';
     end
+    else if Pos('wss://', Lowercase(RawUrl)) = 1 then
+    begin
+      BaseUrl := Copy(RawUrl, 7, Length(RawUrl));
+      WsUrl := 'wss://' + BaseUrl + '/ws/reader-agent';
+      HttpUrl := 'https://' + BaseUrl + '/api/reader/push-card';
+    end
     else if Pos('http://', Lowercase(RawUrl)) = 1 then
     begin
       BaseUrl := Copy(RawUrl, 8, Length(RawUrl));
+      WsUrl := 'ws://' + BaseUrl + '/ws/reader-agent';
+      HttpUrl := 'http://' + BaseUrl + '/api/reader/push-card';
+    end
+    else if Pos('ws://', Lowercase(RawUrl)) = 1 then
+    begin
+      BaseUrl := Copy(RawUrl, 6, Length(RawUrl));
       WsUrl := 'ws://' + BaseUrl + '/ws/reader-agent';
       HttpUrl := 'http://' + BaseUrl + '/api/reader/push-card';
     end
@@ -183,10 +204,10 @@ begin
       '  "workstationName": "' + EscapeJson(StationName) + '",' + #13#10 +
       '  "verifySsl": ' + VerifyStr + #13#10 +
       '}' + #13#10;
-    SaveStringToFile(CfgPath, JsonText, False);
+    SaveStringToUTF8File(CfgPath, JsonText, False);
 
     if AgentToken <> '' then
-      SaveStringToFile(TokPath, AgentToken, False);
+      SaveStringToUTF8File(TokPath, AgentToken, False);
   end;
 end;
 

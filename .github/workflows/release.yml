@@ -196,9 +196,10 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --upgrade pip
-          python -m pip install pyinstaller hidapi websockets requests urllib3 pystray pillow
-          python -m PyInstaller --onefile --clean --icon packaging/windows/roger-rud2-agent.ico --name "roger-agent" agent/roger_agent.py
-          python -m PyInstaller --onefile --noconsole --clean --icon packaging/windows/roger-rud2-agent.ico --name "roger-agent-tray" --paths agent agent/roger_agent_tray.py
+          python -m pip install pyinstaller hidapi websockets requests urllib3 certifi pystray pillow
+          python -c "import sys; sys.path.insert(0, 'agent'); import roger_agent, roger_agent_tray, hid, pystray, PIL, websockets, requests, certifi; print('ALL_IMPORTS_OK')"
+          python -m PyInstaller --onefile --clean --collect-data certifi --icon packaging/windows/roger-rud2-agent.ico --name "roger-agent" agent/roger_agent.py
+          python -m PyInstaller --onefile --noconsole --clean --collect-data certifi --icon packaging/windows/roger-rud2-agent.ico --name "roger-agent-tray" --paths agent agent/roger_agent_tray.py
           .\dist\roger-agent.exe --version
 
       - name: Build roger-rud2-agent setup.exe with Inno Setup 6

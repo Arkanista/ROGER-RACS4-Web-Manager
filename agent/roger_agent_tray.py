@@ -32,7 +32,25 @@ if getattr(sys, "frozen", False):
 else:
     BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
-LOG_PATH = os.path.join(BASE_DIR, "roger-agent.log")
+def resolve_log_path():
+    primary = os.path.join(BASE_DIR, "roger-agent.log")
+    try:
+        with open(primary, "a", encoding="utf-8"):
+            return primary
+    except Exception:
+        pass
+    fallback_dir = os.path.join(
+        os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"),
+        "RogerRUD2Agent",
+    )
+    try:
+        os.makedirs(fallback_dir, exist_ok=True)
+        return os.path.join(fallback_dir, "roger-agent.log")
+    except Exception:
+        return primary
+
+
+LOG_PATH = resolve_log_path()
 MAX_LOG_BYTES = 2 * 1024 * 1024  # 2 MB
 ERROR_ALREADY_EXISTS = 183
 
@@ -220,14 +238,13 @@ class AgentTrayController:
 
     def _on_exit(self, icon=None, item=None):
         self.stop_event.set()
+        self.agent.running = False
         if self.loop and not self.loop.is_closed():
             try:
                 fut = asyncio.run_coroutine_threadsafe(self.agent.stop(), self.loop)
-                fut.result(timeout=3)
+                fut.result(timeout=2)
             except Exception:
-                self.agent.running = False
-        else:
-            self.agent.running = False
+                pass
         self.icon.stop()
 
     def _run_agent_thread(self):
@@ -248,22 +265,28 @@ class AgentTrayController:
         ws_ok = st["wsConnected"]
         rd_ok = st["readerConnected"]
         if ws_ok and rd_ok:
-            key = ("ok", "Połączony • Czytnik RUD-2 aktywny")
+            status_key = "ok"
+            status_txt = "Połączony • Czytnik RUD-2 aktywny"
             img = self.img_ok
         elif ws_ok and not rd_ok:
-            key = ("warn_rd", "Połączony z serwerem • Brak czytnika USB")
+            status_key = "warn_rd"
+            status_txt = "Połączony z serwerem • Brak czytnika USB"
             img = self.img_warn
         elif not ws_ok and rd_ok:
-            key = ("warn_ws", "Czytnik OK • Łączenie z serwerem...")
+            status_key = "warn_ws"
+            status_txt = "Czytnik OK • Łączenie z serwerem..."
             img = self.img_warn
         else:
-            key = ("err", "Rozłączony")
+            status_key = "err"
+            status_txt = "Rozłączony"
             img = self.img_err
 
+        key = (status_key, status_txt, st["lastCardHex"], st["lastCardTime"])
         if key != self.state_key:
             self.state_key = key
             self.icon.icon = img
-            self.icon.title = f"Roger RUD-2 Agent v{__version__} — {key[1]}"
+            title = f"Roger RUD-2 Agent v{__version__} — {status_txt}"
+            self.icon.title = title[:120]
             try:
                 self.icon.update_menu()
             except Exception:
@@ -277,12 +300,15 @@ class AgentTrayController:
                 pass
             self.stop_event.wait(2.0)
 
-    def run(self):
+    def _on_tray_setup(self, icon):
+        icon.visible = True
         agent_thread = threading.Thread(target=self._run_agent_thread, daemon=True)
         agent_thread.start()
         monitor_thread = threading.Thread(target=self._status_monitor_thread, daemon=True)
         monitor_thread.start()
-        self.icon.run()
+
+    def run(self):
+        self.icon.run(setup=self._on_tray_setup)
 
 
 def parse_args():
@@ -304,15 +330,17 @@ def parse_args():
 
 
 def main():
+    # Najpierw przekieruj stdout/stderr, aby tryb PyInstaller --noconsole nigdy nie wywołał AttributeError w argparse
+    stream = _RotatingFileStream(LOG_PATH)
+    sys.stdout = stream
+    sys.stderr = stream
+
     args = parse_args()
     mutex = acquire_single_instance_mutex()
     if mutex is False:
         return
 
-    stream = _RotatingFileStream(LOG_PATH)
-    sys.stdout = stream
-    sys.stderr = stream
-    print(f"\n[TRAY] Uruchamianie Roger RUD-2 Agent v{__version__} (config={args.config})", flush=True)
+    print(f"\n[TRAY] Uruchamianie Roger RUD-2 Agent v{__version__} (config={args.config}, log={LOG_PATH})", flush=True)
 
     config_path = args.config
     if not os.path.isabs(config_path):
