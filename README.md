@@ -65,8 +65,8 @@
 ## Szybka instalacja (automatyczna — Debian / Ubuntu / Proxmox LXC)
 
 ```bash
-git clone https://github.com/Arkanista/roger-racs4-web-manager.git
-cd roger-racs4-web-manager
+git clone https://github.com/Arkanista/ROGER-RACS4-Web-Manager.git
+cd ROGER-RACS4-Web-Manager
 chmod +x install.sh
 sudo ./install.sh
 ```
@@ -126,8 +126,8 @@ Zmienne środowiskowe nadpisujące plik `config.json`:
 ## Instalacja ręczna serwera (krok po kroku)
 
 ```bash
-git clone https://github.com/Arkanista/roger-racs4-web-manager.git
-cd roger-racs4-web-manager
+git clone https://github.com/Arkanista/ROGER-RACS4-Web-Manager.git
+cd ROGER-RACS4-Web-Manager
 
 cd web/server && npm install --omit=dev
 cd ../client && npm install && npm run build
