@@ -5,9 +5,9 @@ package main
 import (
 	"context"
 	"errors"
+	"log"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 	"unsafe"
 )
@@ -90,13 +90,9 @@ func serviceMain(_ uint32, _ **uint16) uintptr {
 	svcStatusHandle = handle
 	setWinServiceState(serviceStartPending, 0)
 
-	// Zapisuj logi usługi do pliku obok pliku wykonywalnego
-	logPath := filepath.Join(filepath.Dir(svcCfgPath), "roger-tls-proxy.log")
-	if lf, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
-		os.Stdout = lf
-		os.Stderr = lf
-		defer lf.Close()
-	}
+	// Zapisuj logi usługi do pliku obok proxy_config.json
+	cleanupLog := setupLogFile(svcCfgPath, false)
+	defer cleanupLog()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	svcCancel = cancel
@@ -104,6 +100,9 @@ func serviceMain(_ uint32, _ **uint16) uintptr {
 
 	setWinServiceState(serviceRunning, serviceAcceptStop|serviceAcceptShutdown)
 	svcRunErr = runProxy(ctx, svcCfgPath)
+	if svcRunErr != nil {
+		log.Printf("[BŁĄD] Usługa zatrzymana z błędem: %v", svcRunErr)
+	}
 	setWinServiceState(serviceStopped, 0)
 	return 0
 }
@@ -123,6 +122,8 @@ func runWithServiceSupport(cfgPath string) error {
 		var errno syscall.Errno
 		if errors.As(callErr, &errno) && errno == errorFailedServiceControllerCon {
 			// Uruchomiono z konsoli (nie przez Windows SCM)
+			cleanupLog := setupLogFile(cfgPath, true)
+			defer cleanupLog()
 			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 			return runProxy(ctx, cfgPath)

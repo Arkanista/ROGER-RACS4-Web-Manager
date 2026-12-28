@@ -26,7 +26,7 @@ import (
 )
 
 var (
-	appVersion  = "1.2.0"
+	appVersion  = "1.2.1"
 	buildCommit = "dev"
 	buildDate   = "unknown"
 )
@@ -397,6 +397,38 @@ func setTCPOptions(conn net.Conn) {
 		_ = tcp.SetNoDelay(true)
 		_ = tcp.SetKeepAlive(true)
 		_ = tcp.SetKeepAlivePeriod(30 * time.Second)
+	}
+}
+
+func setupLogFile(cfgPath string, includeConsole bool) func() {
+	logDir := filepath.Dir(cfgPath)
+	if logDir == "" || logDir == "." {
+		logDir = defaultBaseDir()
+	}
+	logPath := filepath.Join(logDir, "roger-tls-proxy.log")
+	const maxLogBytes = 5 * 1024 * 1024 // 5 MB
+	if info, err := os.Stat(logPath); err == nil && info.Size() > maxLogBytes {
+		backup := logPath + ".old"
+		_ = os.Remove(backup)
+		_ = os.Rename(logPath, backup)
+	}
+	lf, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		log.Printf("[UWAGA] Nie można otworzyć pliku logu %s: %v", logPath, err)
+		return func() {}
+	}
+	if includeConsole {
+		log.SetOutput(io.MultiWriter(os.Stderr, lf))
+	} else {
+		log.SetOutput(lf)
+		os.Stdout = lf
+		os.Stderr = lf
+	}
+	return func() {
+		if includeConsole {
+			log.SetOutput(os.Stderr)
+		}
+		_ = lf.Close()
 	}
 }
 
