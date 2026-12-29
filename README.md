@@ -37,6 +37,63 @@ Również sama komunikacja z systemem **Roger RACS 4** — zarówno binarny prot
 
 ---
 
+## Zrzuty ekranu
+
+*(Wszystkie zrzuty ekranu wykonano z użyciem wbudowanego **Trybu demo** — dane osobowe, karty, nazwy przejść, adresy IP oraz czasy zostały zanonimizowane po stronie przeglądarki.)*
+
+<p align="center">
+  <a href="docs/screenshots/01-users.jpg">
+    <img src="docs/screenshots/01-users.jpg" alt="Użytkownicy i karty — ROGER RACS4 Web Manager" width="100%" />
+  </a>
+  <br />
+  <em>Użytkownicy i karty — lista posiadaczy z przeliczonymi formatami 40-bit / 24-bit / 8,16, grupami i ostatnią aktywnością</em>
+</p>
+
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="docs/screenshots/02-add-user.png"><img src="docs/screenshots/02-add-user.png" alt="Dodawanie posiadacza karty" width="100%" /></a><br />
+      <em>Dodawanie posiadacza karty z odczytem z czytnika USB RUD-2</em>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <a href="docs/screenshots/03-user-history.jpg"><img src="docs/screenshots/03-user-history.jpg" alt="Historia przejść użytkownika" width="100%" /></a><br />
+      <em>Historia przejść użytkownika z filtrowaniem i eksportem CSV</em>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="docs/screenshots/04-doors.png"><img src="docs/screenshots/04-doors.png" alt="Przejścia i zamki" width="100%" /></a><br />
+      <em>Sterowanie przejściami, trybami pracy i test łączności RS485</em>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <a href="docs/screenshots/05-prmaster-config.jpg"><img src="docs/screenshots/05-prmaster-config.jpg" alt="Konfiguracja połączenia z PR Master" width="100%" /></a><br />
+      <em>Konfiguracja połączenia z PR Master (proxy TLS 1.3 / mTLS)</em>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="docs/screenshots/06-settings.jpg"><img src="docs/screenshots/06-settings.jpg" alt="Opcje programu i diagnostyka serwera" width="100%" /></a><br />
+      <em>Opcje programu, Tryb demo i diagnostyka serwera LXC</em>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <a href="docs/screenshots/07-usb-reader.png"><img src="docs/screenshots/07-usb-reader.png" alt="Diagnostyka czytnika USB RUD-2" width="100%" /></a><br />
+      <em>Diagnostyka czytnika biurkowego USB Roger RUD-2</em>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="docs/screenshots/08-security-2fa.png"><img src="docs/screenshots/08-security-2fa.png" alt="Bezpieczeństwo logowania 2FA i Passkey" width="100%" /></a><br />
+      <em>Bezpieczeństwo logowania — 2FA (TOTP) i klucze Passkey / FIDO2</em>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <a href="docs/screenshots/09-my-account.png"><img src="docs/screenshots/09-my-account.png" alt="Moje konto" width="100%" /></a><br />
+      <em>Moje konto, awatar profilu i zmiana hasła</em>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## Najważniejsze funkcje
 
 - **Proxy szyfrujące TLS 1.3 / mTLS (`roger-tls-proxy`):**
@@ -66,9 +123,10 @@ Również sama komunikacja z systemem **Roger RACS 4** — zarówno binarny prot
   - obsługa kluczy **Passkey / WebAuthn / FIDO2** (jako 2FA oraz logowanie bezhasłowe),
   - role dostępu: `ADMIN`, `OPERATOR`, `VIEWER`,
   - ochrona przed brute-force (blokada konta i limitowanie prób po IP), nagłówki `helmet`, sanityzacja wejścia i zabezpieczenie agenta USB tokenem `AGENT_TOKEN`.
-- **Profile, awatary i Opcje programu:**
+- **Profile, awatary, Opcje programu i Tryb demo:**
   - okno **Moje konto** (wgrywanie/skalowanie zdjęcia, losowanie awatara, zmiana hasła, zarządzanie 2FA/Passkey),
   - okno **Opcje programu** (czas trwania sesji, retencja dziennika i historii przejść z ręcznym czyszczeniem),
+  - wbudowany **Tryb demo (anonimizacja podglądu)** działający wyłącznie w przeglądarce (`localStorage`) — podmienia dane osobowe, karty, PIN-y, nazwy przejść, grupy, adresy IP/SSL i czasy zdarzeń oraz blokuje zapisy na czas prezentacji lub wykonywania zrzutów ekranu,
   - podgląd stanu serwera na żywo: zajętość dysku, rozmiar bazy SQLite, RAM, uptime, ważność certyfikatu SSL oraz status PR Master i czytnika RUD-2.
 - **Czytnik biurkowy USB Roger RUD-2 (Linux i Windows):**
   - agent Python z obsługą Linux (`hidraw` + `systemd`) oraz Windows (`hidapi` — prosty instalator, wersja przenośna **portable** bez instalatora oraz opcjonalny skrypt do zbudowania `.exe`).

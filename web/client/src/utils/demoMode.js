@@ -822,6 +822,15 @@ function anonymizeEvent(ev) {
   if (out.door_name !== undefined && !isSentinelEmpty(out.door_name)) {
     out.door_name = getDemoDoorName(out.door_name);
   }
+  if (out.groupName !== undefined && !isSentinelEmpty(out.groupName)) {
+    out.groupName = getDemoGroupName(out.groupName);
+  }
+  if (out.group !== undefined && !isSentinelEmpty(out.group)) {
+    out.group = getDemoGroupName(out.group);
+  }
+  if (out.userGroup !== undefined && !isSentinelEmpty(out.userGroup)) {
+    out.userGroup = getDemoGroupName(out.userGroup);
+  }
 
   const rawCard = out.card40 || out.card24 || out.card8_16 || out.hex || out.cardCode || out.transponderCode || '';
   const fakeCard = rawCard ? getDemoCardFormats(rawCard) : null;
@@ -968,6 +977,17 @@ function anonymizeAuditLog(log) {
   if (out.performed_by) out.performed_by = getDemoAccount(out.performed_by).username;
   if (out.username) out.username = getDemoAccount(out.username).username;
   if (out.ip) out.ip = getDemoIp(out.ip);
+  if (out.target_id !== undefined && out.target_id !== null) {
+    const tid = String(out.target_id).trim();
+    if (tid && !/^\d+$/.test(tid) && tid !== 'ALL' && tid !== 'system' && tid !== '-') {
+      const ipPortMatch = tid.match(/^(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}):(\d+)$/);
+      if (ipPortMatch) {
+        out.target_id = `${DEMO_HOST_IP}:${ipPortMatch[2]}`;
+      } else {
+        out.target_id = scrubFreeText(tid);
+      }
+    }
+  }
   if (out.timestamp) out.timestamp = shiftDateValue(out.timestamp);
   if (out.details !== undefined) {
     out.details = anonymizeAuditDetails(out.details);
@@ -992,22 +1012,34 @@ function anonymize2FaStatus(data) {
   if (!data || typeof data !== 'object') return data;
   const out = { ...data };
   if (Array.isArray(out.devices)) {
-    out.devices = out.devices.map((d, i) => ({
-      ...d,
-      name: `Aplikacja OTP #${i + 1}`,
-      device_name: d.device_name !== undefined ? `Aplikacja OTP #${i + 1}` : d.device_name,
-      created_at: d.created_at ? shiftDateValue(d.created_at) : d.created_at,
-      last_used_at: d.last_used_at ? shiftDateValue(d.last_used_at) : d.last_used_at
-    }));
+    out.devices = out.devices.map((d, i) => {
+      const label = `Aplikacja OTP #${i + 1}`;
+      return {
+        ...d,
+        name: d.name !== undefined ? label : d.name,
+        device_name: d.device_name !== undefined ? label : d.device_name,
+        deviceName: d.deviceName !== undefined ? label : d.deviceName,
+        created_at: d.created_at ? shiftDateValue(d.created_at) : d.created_at,
+        createdAt: d.createdAt ? shiftDateValue(d.createdAt) : d.createdAt,
+        last_used_at: d.last_used_at ? shiftDateValue(d.last_used_at) : d.last_used_at,
+        lastUsedAt: d.lastUsedAt ? shiftDateValue(d.lastUsedAt) : d.lastUsedAt
+      };
+    });
   }
   if (Array.isArray(out.passkeys)) {
-    out.passkeys = out.passkeys.map((pk, i) => ({
-      ...pk,
-      name: DEMO_PASSKEY_NAMES[i % DEMO_PASSKEY_NAMES.length],
-      device_name: pk.device_name !== undefined ? DEMO_PASSKEY_NAMES[i % DEMO_PASSKEY_NAMES.length] : pk.device_name,
-      created_at: pk.created_at ? shiftDateValue(pk.created_at) : pk.created_at,
-      last_used_at: pk.last_used_at ? shiftDateValue(pk.last_used_at) : pk.last_used_at
-    }));
+    out.passkeys = out.passkeys.map((pk, i) => {
+      const label = DEMO_PASSKEY_NAMES[i % DEMO_PASSKEY_NAMES.length];
+      return {
+        ...pk,
+        name: pk.name !== undefined ? label : pk.name,
+        device_name: pk.device_name !== undefined ? label : pk.device_name,
+        deviceName: pk.deviceName !== undefined ? label : pk.deviceName,
+        created_at: pk.created_at ? shiftDateValue(pk.created_at) : pk.created_at,
+        createdAt: pk.createdAt ? shiftDateValue(pk.createdAt) : pk.createdAt,
+        last_used_at: pk.last_used_at ? shiftDateValue(pk.last_used_at) : pk.last_used_at,
+        lastUsedAt: pk.lastUsedAt ? shiftDateValue(pk.lastUsedAt) : pk.lastUsedAt
+      };
+    });
   }
   return out;
 }
