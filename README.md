@@ -90,6 +90,16 @@ Również sama komunikacja z systemem **Roger RACS 4** — zarówno binarny prot
       <em>Moje konto, awatar profilu i zmiana hasła</em>
     </td>
   </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="docs/screenshots/10-live-events.jpg"><img src="docs/screenshots/10-live-events.jpg" alt="Zdarzenia na żywo i trwała historia przejść" width="100%" /></a><br />
+      <em>Zdarzenia na żywo (SSE) i trwała historia przejść</em>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <a href="docs/screenshots/11-audit-log.jpg"><img src="docs/screenshots/11-audit-log.jpg" alt="Dziennik operacji i audyt zmian" width="100%" /></a><br />
+      <em>Dziennik operacji i audyt zmian</em>
+    </td>
+  </tr>
 </table>
 
 ---
