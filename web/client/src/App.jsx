@@ -15,6 +15,13 @@ import SettingsModal from './components/SettingsModal.jsx';
 import PrMasterConfigModal from './components/PrMasterConfigModal.jsx';
 import HeaderClock from './components/HeaderClock.jsx';
 import { authFetch } from './utils/api.js';
+import {
+  isDemoMode,
+  setDemoMode,
+  DEMO_CHANGED_EVENT,
+  anonymizeCurrentUser,
+  anonymizeSseEvent
+} from './utils/demoMode.js';
 import { getInitials, getAvatarColor } from './utils/avatarUtils.js';
 import {
   UsersIcon,
@@ -32,6 +39,25 @@ import {
 export default function App() {
   const [currentUser, setCurrentUser] = useState(null);
   const [isAuthChecking, setIsAuthChecking] = useState(true);
+  const [demoMode, setDemoModeState] = useState(() => isDemoMode());
+
+  useEffect(() => {
+    const handleDemoChanged = (e) => {
+      setDemoModeState(Boolean(e?.detail?.enabled ?? isDemoMode()));
+    };
+    window.addEventListener(DEMO_CHANGED_EVENT, handleDemoChanged);
+    return () => window.removeEventListener(DEMO_CHANGED_EVENT, handleDemoChanged);
+  }, []);
+
+  const handleToggleDemoMode = useCallback((nextVal) => {
+    const enabled = Boolean(nextVal);
+    setDemoMode(enabled);
+    setDemoModeState(enabled);
+  }, []);
+
+  const displayUser = currentUser
+    ? (demoMode ? anonymizeCurrentUser(currentUser) : currentUser)
+    : null;
 
   // Pamiętanie aktywnej zakładki przy odświeżeniu strony
   const [activeTab, setActiveTab] = useState(() => {
@@ -206,7 +232,7 @@ export default function App() {
 
     const interval = setInterval(checkStatus, 5000);
     return () => clearInterval(interval);
-  }, [currentUser, fetchRecentEvents]);
+  }, [currentUser, fetchRecentEvents, demoMode]);
 
   // Globalne uchwyty do wywoływania konsoli transmisji z dowolnego komponentu
   useEffect(() => {
@@ -259,23 +285,25 @@ export default function App() {
     eventSource.onmessage = (e) => {
       try {
         const msg = JSON.parse(e.data);
+        const payload = isDemoMode() ? anonymizeSseEvent(msg.type, msg.data) : msg.data;
         if (msg.type === 'status_change') {
           setStatus(prev => ({
             ...prev,
-            connected: msg.data.isConnected,
-            ready: msg.data.isLoggedIn,
-            tlsEnabled: msg.data.tlsEnabled !== undefined ? Boolean(msg.data.tlsEnabled) : prev.tlsEnabled,
-            tlsProtocol: msg.data.tlsProtocol !== undefined ? msg.data.tlsProtocol : prev.tlsProtocol
+            host: payload.host !== undefined ? payload.host : prev.host,
+            connected: payload.isConnected,
+            ready: payload.isLoggedIn,
+            tlsEnabled: payload.tlsEnabled !== undefined ? Boolean(payload.tlsEnabled) : prev.tlsEnabled,
+            tlsProtocol: payload.tlsProtocol !== undefined ? payload.tlsProtocol : prev.tlsProtocol
           }));
         } else if (msg.type === 'transmission_progress') {
           setTransmission(prev => ({
             ...prev,
             isOpen: true,
             status: 'running',
-            logs: [...prev.logs, msg.data.message]
+            logs: [...prev.logs, payload.message]
           }));
         } else if (msg.type === 'transmission_log') {
-          const report = msg.data;
+          const report = payload;
           setTransmission(prev => {
             const newLogs = [...prev.logs];
             if (report.lines && report.lines.length > 0) {
@@ -294,7 +322,7 @@ export default function App() {
           window.dispatchEvent(new CustomEvent('roger_users_updated'));
           fetchRecentEvents();
         } else if (msg.type === 'live_event') {
-          const ev = msg.data;
+          const ev = payload;
           // Pokazuj tylko przejścia osób (ACCESS_GRANTED / ACCESS_DENIED)
           if (ev.type === 'DOOR_STATE' || ev.badge === 'warning') return;
           ev.receivedAt = Date.now();
@@ -306,9 +334,9 @@ export default function App() {
           setUnreadLiveCount(prev => (activeTabRef.current === 'live' ? 0 : prev + 1));
           window.dispatchEvent(new CustomEvent('roger_live_event', { detail: ev }));
         } else if (msg.type === 'usb_card_read') {
-          window.dispatchEvent(new CustomEvent('roger_usb_card_read', { detail: msg.data }));
+          window.dispatchEvent(new CustomEvent('roger_usb_card_read', { detail: payload }));
         } else if (msg.type === 'usb_reader_status') {
-          setUsbReaderStatus(msg.data);
+          setUsbReaderStatus(payload);
         }
       } catch (err) {}
     };
@@ -427,10 +455,24 @@ export default function App() {
                 type="button"
                 className="action-panel-btn"
                 onClick={() => setIsSettingsOpen(true)}
-                title="Opcje programu, retencja bazy i diagnostyka serwera"
+                title={demoMode ? 'Opcje programu (Tryb demo jest aktywny)' : 'Opcje programu, retencja bazy i diagnostyka serwera'}
+                style={{ position: 'relative' }}
               >
                 <SettingsIcon size={14} />
                 <span>Opcje</span>
+                {demoMode && (
+                  <span
+                    aria-label="Tryb demo aktywny"
+                    style={{
+                      width: '6px',
+                      height: '6px',
+                      borderRadius: '50%',
+                      background: '#f59e0b',
+                      display: 'inline-block',
+                      flexShrink: 0
+                    }}
+                  />
+                )}
               </button>
             )}
 
@@ -453,18 +495,18 @@ export default function App() {
               onClick={() => setIsMyAccountOpen(true)}
               title="Kliknij, aby otworzyć Moje konto i zmienić awatar"
               style={{
-                background: currentUser.avatar ? 'var(--bg-card-solid)' : getAvatarColor(currentUser.name || currentUser.username)
+                background: displayUser.avatar ? 'var(--bg-card-solid)' : getAvatarColor(displayUser.name || displayUser.username)
               }}
             >
-              {currentUser.avatar ? (
+              {displayUser.avatar ? (
                 <img
-                  src={currentUser.avatar}
-                  alt={currentUser.name || currentUser.username}
+                  src={displayUser.avatar}
+                  alt={displayUser.name || displayUser.username}
                   style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                 />
               ) : (
                 <span style={{ fontWeight: 700, fontSize: '0.9rem', color: '#ffffff' }}>
-                  {getInitials(currentUser.name || currentUser.username)}
+                  {getInitials(displayUser.name || displayUser.username)}
                 </span>
               )}
             </button>
@@ -472,7 +514,7 @@ export default function App() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                 <span style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--text-main)', lineHeight: 1.2 }}>
-                  {currentUser.name || currentUser.username}
+                  {displayUser.name || displayUser.username}
                 </span>
                 <span
                   className={`badge ${currentUser.role === 'ADMIN' ? 'badge-warning' : 'badge-group'}`}
@@ -558,10 +600,22 @@ export default function App() {
 
       {/* Główna treść */}
       <main className="main-content">
-        {activeTab === 'users' && <UsersTab groups={groups} canEdit={currentUser.role === 'ADMIN' || currentUser.role === 'OPERATOR'} />}
-        {activeTab === 'doors' && <DoorsTab canEdit={currentUser.role === 'ADMIN' || currentUser.role === 'OPERATOR'} />}
+        {activeTab === 'users' && (
+          <UsersTab
+            key={`users-${demoMode ? 'demo' : 'real'}`}
+            groups={groups}
+            canEdit={currentUser.role === 'ADMIN' || currentUser.role === 'OPERATOR'}
+          />
+        )}
+        {activeTab === 'doors' && (
+          <DoorsTab
+            key={`doors-${demoMode ? 'demo' : 'real'}`}
+            canEdit={currentUser.role === 'ADMIN' || currentUser.role === 'OPERATOR'}
+          />
+        )}
         {activeTab === 'live' && (
           <LiveEventsTab
+            key={`live-${demoMode ? 'demo' : 'real'}`}
             events={liveEvents}
             isConnected={status.connected}
             onClearEvents={() => setLiveEvents([])}
@@ -569,13 +623,15 @@ export default function App() {
             onOpenHistory={setHistoryModalTarget}
           />
         )}
-        {activeTab === 'audit' && <AuditTab />}
+        {activeTab === 'audit' && (
+          <AuditTab key={`audit-${demoMode ? 'demo' : 'real'}`} />
+        )}
       </main>
 
       {/* Modale */}
       <MyAccountModal
         isOpen={isMyAccountOpen}
-        currentUser={currentUser}
+        currentUser={displayUser}
         onClose={() => setIsMyAccountOpen(false)}
         onUserUpdated={handleCurrentUserUpdated}
         onOpen2FA={() => {
@@ -588,6 +644,8 @@ export default function App() {
         <SettingsModal
           isOpen={isSettingsOpen}
           onClose={() => setIsSettingsOpen(false)}
+          demoMode={demoMode}
+          onToggleDemoMode={handleToggleDemoMode}
           onOpenPrMasterConfig={() => {
             setIsSettingsOpen(false);
             setIsPrMasterConfigOpen(true);
@@ -622,7 +680,7 @@ export default function App() {
         <UserManagerModal
           isOpen={isUserModalOpen}
           onClose={() => setIsUserModalOpen(false)}
-          currentUser={currentUser}
+          currentUser={displayUser}
           onCurrentUserUpdated={handleCurrentUserUpdated}
         />
       )}

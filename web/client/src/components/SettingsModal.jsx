@@ -15,7 +15,8 @@ import {
   CheckIcon,
   WarningIcon,
   TrashIcon,
-  CardIcon
+  CardIcon,
+  EyeOffIcon
 } from './Icons.jsx';
 
 function formatBytes(bytes) {
@@ -40,7 +41,7 @@ function formatUptime(seconds) {
   return parts.join(' ');
 }
 
-export default function SettingsModal({ isOpen, onClose, onOpenPrMasterConfig }) {
+export default function SettingsModal({ isOpen, onClose, onOpenPrMasterConfig, demoMode = false, onToggleDemoMode }) {
   const [form, setForm] = useState({
     session_timeout_days: '7',
     audit_log_retention_days: '180',
@@ -100,7 +101,7 @@ export default function SettingsModal({ isOpen, onClose, onOpenPrMasterConfig })
     loadSystemStatus();
     const timer = setInterval(loadSystemStatus, 30000);
     return () => clearInterval(timer);
-  }, [isOpen, loadSettings, loadSystemStatus]);
+  }, [isOpen, loadSettings, loadSystemStatus, demoMode]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -235,7 +236,74 @@ export default function SettingsModal({ isOpen, onClose, onOpenPrMasterConfig })
             }}
           >
             {/* LEWA KOLUMNA: USTAWIENIA */}
-            <form id="roger-settings-form" onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              {/* Tryb demo (wyłącznie po stronie przeglądarki) */}
+              <div
+                className="settings-card"
+                style={demoMode ? { borderColor: 'rgba(245, 158, 11, 0.45)', background: 'rgba(245, 158, 11, 0.06)' } : undefined}
+              >
+                <div className="settings-card-title" style={{ marginBottom: '6px' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: demoMode ? '#fbbf24' : undefined }}>
+                    <EyeOffIcon size={14} /> Tryb demo (anonimizacja podglądu)
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={demoMode}
+                    aria-label="Przełącz tryb demo"
+                    onClick={() => onToggleDemoMode?.(!demoMode)}
+                    style={{
+                      position: 'relative',
+                      width: '44px',
+                      height: '24px',
+                      borderRadius: '999px',
+                      border: demoMode ? '1px solid rgba(245, 158, 11, 0.7)' : '1px solid var(--border-panel)',
+                      background: demoMode ? '#d97706' : 'rgba(51, 65, 85, 0.85)',
+                      cursor: 'pointer',
+                      padding: 0,
+                      flexShrink: 0,
+                      transition: 'background 0.2s ease, border-color 0.2s ease'
+                    }}
+                  >
+                    <span
+                      style={{
+                        position: 'absolute',
+                        top: '2px',
+                        left: demoMode ? '22px' : '2px',
+                        width: '18px',
+                        height: '18px',
+                        borderRadius: '50%',
+                        background: '#ffffff',
+                        boxShadow: '0 1px 3px rgba(0, 0, 0, 0.35)',
+                        transition: 'left 0.2s ease'
+                      }}
+                    />
+                  </button>
+                </div>
+
+                <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                  Zamienia wyłącznie w przeglądarce (bez modyfikacji bazy SQLite ani PR Master) dane osobowe, konta, numery kart, PIN-y, nazwy przejść, czasy zdarzeń, dziennik audytu oraz adresy IP/hosty/SSL na realistyczne dane przykładowe do zrzutów ekranu.
+                </div>
+
+                {demoMode && (
+                  <div
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      fontSize: '0.74rem',
+                      fontWeight: 600,
+                      color: '#fbbf24',
+                      marginTop: '4px'
+                    }}
+                  >
+                    <CheckIcon size={13} color="#fbbf24" />
+                    <span>Anonimizacja aktywna — zapis zmian i sterowanie zamkami są tymczasowo zablokowane.</span>
+                  </div>
+                )}
+              </div>
+
+              <form id="roger-settings-form" onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               <div className="settings-card">
                 <div className="settings-card-title">
                   <span>Bezpieczeństwo sesji</span>
@@ -424,6 +492,7 @@ export default function SettingsModal({ isOpen, onClose, onOpenPrMasterConfig })
                 </div>
               </div>
             </form>
+            </div>
 
             {/* PRAWA KOLUMNA: DIAGNOSTYKA SERWERA */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
