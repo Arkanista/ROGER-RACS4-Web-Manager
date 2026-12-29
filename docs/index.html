@@ -1,0 +1,973 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Galeria zrzutów ekranu — ROGER RACS4 Web Manager</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --bg-panel: #0f172a;
+      --bg-card: #131e36;
+      --bg-hover: #1a2744;
+      --border: #243352;
+      --border-strong: #334973;
+      --text: #f1f5f9;
+      --text-muted: #94a3b8;
+      --text-dim: #64748b;
+      --accent: #38bdf8;
+      --accent-soft: rgba(56, 189, 248, 0.14);
+      --accent-border: rgba(56, 189, 248, 0.45);
+      --coffee: #ffdd00;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: radial-gradient(circle at top center, #111c33 0%, var(--bg) 52%);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    .container {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 20px 18px 48px;
+    }
+
+    /* Nagłówek */
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 14px 18px;
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      margin-bottom: 18px;
+      backdrop-filter: blur(8px);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(135deg, #2563eb, #0284c7);
+      color: #fff;
+      flex-shrink: 0;
+      box-shadow: 0 4px 16px rgba(37, 99, 235, 0.35);
+    }
+
+    .brand-title {
+      font-size: 1.05rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .brand-badge {
+      font-size: 0.68rem;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      color: var(--accent);
+    }
+
+    .brand-sub {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 13px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      border-radius: 9px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-card);
+      color: var(--text);
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+    }
+
+    .btn:hover {
+      background: var(--bg-hover);
+      border-color: var(--accent-border);
+    }
+
+    .btn.primary {
+      background: rgba(56, 189, 248, 0.14);
+      border-color: var(--accent-border);
+      color: #bae6fd;
+    }
+
+    .btn.primary:hover {
+      background: rgba(56, 189, 248, 0.24);
+    }
+
+    .btn.coffee {
+      background: var(--coffee);
+      border-color: var(--coffee);
+      color: #111827;
+    }
+
+    .btn.coffee:hover {
+      filter: brightness(0.95);
+    }
+
+    .btn.icon-only {
+      padding: 8px;
+    }
+
+    .demo-note {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 14px;
+      margin-bottom: 18px;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    /* Karuzela */
+    .carousel-shell {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      overflow: hidden;
+      margin-bottom: 24px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+    }
+
+    .carousel-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(19, 30, 54, 0.75);
+    }
+
+    .slide-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .slide-kicker {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.74rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    .slide-counter {
+      color: var(--text-dim);
+      font-weight: 600;
+      letter-spacing: 0;
+      text-transform: none;
+    }
+
+    .slide-title {
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .carousel-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .stage {
+      position: relative;
+      background: #060a14;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 360px;
+      max-height: 70vh;
+      overflow: hidden;
+      cursor: zoom-in;
+      user-select: none;
+    }
+
+    .stage img {
+      display: block;
+      max-width: 100%;
+      max-height: 70vh;
+      width: auto;
+      height: auto;
+      object-fit: contain;
+      transition: opacity 0.2s ease;
+    }
+
+    .nav-arrow {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      background: rgba(15, 23, 42, 0.78);
+      color: #f8fafc;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      backdrop-filter: blur(6px);
+      transition: background 0.15s ease, border-color 0.15s ease;
+      z-index: 2;
+    }
+
+    .nav-arrow:hover {
+      background: rgba(30, 41, 59, 0.95);
+      border-color: var(--accent);
+    }
+
+    .nav-arrow.prev { left: 14px; }
+    .nav-arrow.next { right: 14px; }
+
+    .carousel-caption {
+      padding: 12px 16px;
+      border-top: 1px solid var(--border);
+      font-size: 0.88rem;
+      color: var(--text-muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .hint {
+      font-size: 0.76rem;
+      color: var(--text-dim);
+    }
+
+    /* Pasek miniatur */
+    .thumbs-strip {
+      display: flex;
+      gap: 10px;
+      padding: 12px 16px 14px;
+      overflow-x: auto;
+      border-top: 1px solid var(--border);
+      background: rgba(11, 17, 32, 0.85);
+      scrollbar-width: thin;
+      scrollbar-color: var(--border-strong) transparent;
+    }
+
+    .thumb-btn {
+      flex: 0 0 132px;
+      border: 2px solid transparent;
+      border-radius: 8px;
+      background: var(--bg-card);
+      overflow: hidden;
+      padding: 0;
+      cursor: pointer;
+      text-align: left;
+      opacity: 0.68;
+      transition: opacity 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+    }
+
+    .thumb-btn:hover {
+      opacity: 0.95;
+      transform: translateY(-1px);
+    }
+
+    .thumb-btn.active {
+      opacity: 1;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35);
+    }
+
+    .thumb-btn img {
+      display: block;
+      width: 100%;
+      height: 76px;
+      object-fit: cover;
+      background: #060a14;
+    }
+
+    .thumb-label {
+      display: block;
+      padding: 5px 7px;
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .thumb-btn.active .thumb-label {
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    /* Siatka wszystkich zrzutów */
+    .section-heading {
+      font-size: 0.98rem;
+      font-weight: 700;
+      margin-bottom: 12px;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 14px;
+    }
+
+    .card {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      cursor: pointer;
+      transition: border-color 0.15s ease, transform 0.15s ease;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .card:hover {
+      border-color: var(--accent-border);
+      transform: translateY(-2px);
+    }
+
+    .card-img-wrap {
+      background: #060a14;
+      aspect-ratio: 16 / 10;
+      overflow: hidden;
+    }
+
+    .card-img-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: top center;
+      display: block;
+    }
+
+    .card-body {
+      padding: 11px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .card-cat {
+      font-size: 0.68rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--accent);
+    }
+
+    .card-title {
+      font-size: 0.9rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .card-desc {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+
+    /* Lightbox */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(3, 6, 14, 0.95);
+      display: none;
+      flex-direction: column;
+      backdrop-filter: blur(8px);
+    }
+
+    .lightbox.open {
+      display: flex;
+    }
+
+    .lb-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 12px 16px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+      background: rgba(11, 17, 32, 0.9);
+    }
+
+    .lb-title {
+      font-size: 0.95rem;
+      font-weight: 700;
+    }
+
+    .lb-sub {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+
+    .lb-viewport {
+      position: relative;
+      flex: 1;
+      overflow: auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      cursor: zoom-in;
+    }
+
+    .lb-viewport.zoomed {
+      display: block;
+      text-align: center;
+      cursor: zoom-out;
+    }
+
+    .lb-viewport img {
+      max-width: 100%;
+      max-height: calc(100vh - 130px);
+      width: auto;
+      height: auto;
+      border-radius: 6px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+    }
+
+    .lb-viewport.zoomed img {
+      max-width: none;
+      max-height: none;
+      width: auto;
+      height: auto;
+      display: inline-block;
+    }
+
+    .lb-arrow {
+      position: fixed;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      background: rgba(15, 23, 42, 0.85);
+      color: #f8fafc;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      z-index: 102;
+    }
+
+    .lb-arrow:hover {
+      border-color: var(--accent);
+      background: rgba(30, 41, 59, 0.95);
+    }
+
+    .lb-arrow.prev { left: 16px; }
+    .lb-arrow.next { right: 16px; }
+
+    .lb-footer {
+      padding: 9px 16px;
+      border-top: 1px solid rgba(148, 163, 184, 0.18);
+      background: rgba(11, 17, 32, 0.9);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    @media (max-width: 640px) {
+      .nav-arrow { width: 38px; height: 38px; }
+      .lb-arrow { width: 40px; height: 40px; }
+      .thumb-btn { flex: 0 0 110px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">
+            ROGER RACS4 Web Manager
+            <span class="brand-badge">Galeria</span>
+          </div>
+          <div class="brand-sub">Interaktywny podgląd wszystkich 11 widoków aplikacji</div>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <a class="btn" href="https://github.com/Arkanista/ROGER-RACS4-Web-Manager" target="_blank" rel="noopener">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="19" y1="12" x2="5" y2="12"></line>
+            <polyline points="12 19 5 12 12 5"></polyline>
+          </svg>
+          <span>Repozytorium GitHub</span>
+        </a>
+        <a class="btn coffee" href="https://buymeacoffee.com/arkanis" target="_blank" rel="noopener">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 8h1a4 4 0 0 1 0 8h-1"></path>
+            <path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"></path>
+            <line x1="6" y1="1" x2="6" y2="4"></line>
+            <line x1="10" y1="1" x2="10" y2="4"></line>
+            <line x1="14" y1="1" x2="14" y2="4"></line>
+          </svg>
+          <span>Buy Me a Coffee</span>
+        </a>
+      </div>
+    </header>
+
+    <div class="demo-note">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0">
+        <circle cx="12" cy="12" r="10"></circle>
+        <line x1="12" y1="16" x2="12" y2="12"></line>
+        <line x1="12" y1="8" x2="12.01" y2="8"></line>
+      </svg>
+      <span>Wszystkie zrzuty ekranu wykonano z użyciem wbudowanego <strong>Trybu demo</strong> — dane osobowe, karty, nazwy przejść, grupy, adresy IP oraz czasy zostały zanonimizowane po stronie przeglądarki.</span>
+    </div>
+
+    <!-- Główna karuzela -->
+    <section class="carousel-shell" aria-label="Karuzela zrzutów ekranu">
+      <div class="carousel-topbar">
+        <div class="slide-meta">
+          <div class="slide-kicker">
+            <span id="slideCategory">Widok główny</span>
+            <span class="slide-counter" id="slideCounter">1 / 11</span>
+          </div>
+          <div class="slide-title" id="slideTitle">Użytkownicy i karty</div>
+        </div>
+
+        <div class="carousel-controls">
+          <button type="button" class="btn" id="autoplayBtn" aria-pressed="false">
+            <svg id="autoplayIcon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="5 3 19 12 5 21 5 3"></polygon>
+            </svg>
+            <span id="autoplayLabel">Pokaz slajdów</span>
+          </button>
+          <button type="button" class="btn primary" id="openZoomBtn">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              <line x1="11" y1="8" x2="11" y2="14"></line>
+              <line x1="8" y1="11" x2="14" y2="11"></line>
+            </svg>
+            <span>Powiększ</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="stage" id="stage" title="Kliknij, aby otworzyć powiększenie pełnoekranowe">
+        <button type="button" class="nav-arrow prev" id="prevBtn" aria-label="Poprzedni zrzut">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+        </button>
+
+        <img id="mainImage" src="screenshots/01-users.jpg" alt="Użytkownicy i karty" />
+
+        <button type="button" class="nav-arrow next" id="nextBtn" aria-label="Następny zrzut">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="9 18 15 12 9 6"></polyline>
+          </svg>
+        </button>
+      </div>
+
+      <div class="carousel-caption">
+        <span id="slideDesc">Lista posiadaczy kart z przeliczonymi formatami 40-bit / 24-bit / Wiegand 8,16, grupami, PIN-ami i ostatnią aktywnością.</span>
+        <span class="hint">Kliknij zdjęcie, aby powiększyć • Klawisze: ← / → / Esc</span>
+      </div>
+
+      <div class="thumbs-strip" id="thumbsStrip" aria-label="Miniatury zrzutów ekranu"></div>
+    </section>
+
+    <!-- Siatka wszystkich widoków -->
+    <div class="section-heading">
+      <span>Wszystkie zrzuty ekranu (11)</span>
+      <span class="hint">Kliknij dowolną kartę, aby otworzyć tryb pełnoekranowy</span>
+    </div>
+    <section class="grid" id="grid"></section>
+  </div>
+
+  <!-- Pełnoekranowy lightbox -->
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Podgląd powiększonego zrzutu ekranu">
+    <div class="lb-header">
+      <div>
+        <div class="lb-title" id="lbTitle"></div>
+        <div class="lb-sub" id="lbCounter"></div>
+      </div>
+      <div class="carousel-controls">
+        <button type="button" class="btn" id="lbZoomBtn">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            <line x1="11" y1="8" x2="11" y2="14"></line>
+            <line x1="8" y1="11" x2="14" y2="11"></line>
+          </svg>
+          <span id="lbZoomLabel">Zoom 1:1</span>
+        </button>
+        <a class="btn" id="lbRawLink" href="screenshots/01-users.jpg" target="_blank" rel="noopener">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+            <polyline points="15 3 21 3 21 9"></polyline>
+            <line x1="10" y1="14" x2="21" y2="3"></line>
+          </svg>
+          <span>Otwórz pełny obraz</span>
+        </a>
+        <button type="button" class="btn icon-only" id="lbCloseBtn" aria-label="Zamknij podgląd">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="lb-viewport" id="lbViewport" title="Kliknij, aby przełączyć powiększenie 1:1">
+      <img id="lbImage" src="" alt="" />
+    </div>
+
+    <button type="button" class="lb-arrow prev" id="lbPrevBtn" aria-label="Poprzedni zrzut">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="15 18 9 12 15 6"></polyline>
+      </svg>
+    </button>
+    <button type="button" class="lb-arrow next" id="lbNextBtn" aria-label="Następny zrzut">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="9 18 15 12 9 6"></polyline>
+      </svg>
+    </button>
+
+    <div class="lb-footer">
+      <span id="lbDesc"></span>
+      <span>Kliknij obraz: zoom 1:1 • ← / → zmiana slajdu • Esc zamknij</span>
+    </div>
+  </div>
+
+  <script>
+    const SLIDES = [
+      {
+        src: 'screenshots/01-users.jpg',
+        category: 'Widok główny',
+        title: 'Użytkownicy i karty',
+        desc: 'Lista posiadaczy kart z automatycznym przeliczaniem formatów 40-bit / 24-bit / Wiegand 8,16, grupami, statusem PIN i ostatnią aktywnością.'
+      },
+      {
+        src: 'screenshots/10-live-events.jpg',
+        category: 'Monitoring',
+        title: 'Zdarzenia na żywo (SSE) i trwała historia',
+        desc: 'Podgląd przejść w czasie rzeczywistym przez Server-Sent Events oraz historia w bazie SQLite z filtrowaniem po dacie, statusie i przejściu.'
+      },
+      {
+        src: 'screenshots/04-doors.png',
+        category: 'Sterowanie',
+        title: 'Przejścia i zamki',
+        desc: 'Bezpośrednie sterowanie ryglami (impuls 3.5 s, tryb normalny / odblokowane), globalne komendy oraz diagnostyka łączności RS485.'
+      },
+      {
+        src: 'screenshots/11-audit-log.jpg',
+        category: 'Bezpieczeństwo',
+        title: 'Dziennik operacji i audyt zmian',
+        desc: 'Pełny rejestr zmian użytkowników, kart, ustawień, testów kontrolerów i prób logowania (2FA / Passkey).'
+      },
+      {
+        src: 'screenshots/03-user-history.jpg',
+        category: 'Analityka',
+        title: 'Historia przejść użytkownika',
+        desc: 'Zestawienie wszystkich użyć karty danej osoby z szybkim filtrowaniem okresów, statystykami i eksportem CSV.'
+      },
+      {
+        src: 'screenshots/02-add-user.png',
+        category: 'Karty zbliżeniowe',
+        title: 'Dodawanie posiadacza karty',
+        desc: 'Formularz z odczytem karty na żywo z czytnika USB RUD-2, weryfikacją duplikatów i domyślnie zamaskowanym polem PIN.'
+      },
+      {
+        src: 'screenshots/05-prmaster-config.jpg',
+        category: 'Szyfrowanie TLS 1.3',
+        title: 'Konfiguracja połączenia z PR Master',
+        desc: 'Wbudowany konfigurator połączenia TCP oraz proxy TLS 1.3 / mTLS z wgrywaniem certyfikatów CA/klienta i testem łączności.'
+      },
+      {
+        src: 'screenshots/06-settings.jpg',
+        category: 'Administracja',
+        title: 'Opcje programu i diagnostyka serwera',
+        desc: 'Przełącznik Trybu demo, czas trwania sesji, retencja SQLite, stan dysku, pamięci RAM, certyfikatu SSL i połączeń sprzętowych.'
+      },
+      {
+        src: 'screenshots/07-usb-reader.png',
+        category: 'Sprzęt',
+        title: 'Diagnostyka czytnika USB RUD-2',
+        desc: 'Narzędzie do testowania fizycznego czytnika biurkowego Roger RUD-2 (Linux i Windows) oraz wyszukiwania właściciela karty.'
+      },
+      {
+        src: 'screenshots/08-security-2fa.png',
+        category: 'Bezpieczeństwo',
+        title: '2FA (TOTP) i klucze Passkey / FIDO2',
+        desc: 'Zarządzanie aplikacjami uwierzytelniającymi TOTP, kluczami sprzętowymi Passkey oraz jednorazowymi kodami zapasowymi.'
+      },
+      {
+        src: 'screenshots/09-my-account.png',
+        category: 'Konto',
+        title: 'Moje konto i awatar profilu',
+        desc: 'Zarządzanie profilem operatora, wgrywanie i losowanie awatara, informacje o sesji oraz zmiana hasła.'
+      }
+    ];
+
+    let currentIndex = 0;
+    let autoplayTimer = null;
+    let lbZoomed = false;
+    let touchStartX = null;
+
+    const mainImage = document.getElementById('mainImage');
+    const slideCategory = document.getElementById('slideCategory');
+    const slideCounter = document.getElementById('slideCounter');
+    const slideTitle = document.getElementById('slideTitle');
+    const slideDesc = document.getElementById('slideDesc');
+    const thumbsStrip = document.getElementById('thumbsStrip');
+    const grid = document.getElementById('grid');
+
+    const autoplayBtn = document.getElementById('autoplayBtn');
+    const autoplayLabel = document.getElementById('autoplayLabel');
+    const autoplayIcon = document.getElementById('autoplayIcon');
+
+    const lightbox = document.getElementById('lightbox');
+    const lbViewport = document.getElementById('lbViewport');
+    const lbImage = document.getElementById('lbImage');
+    const lbTitle = document.getElementById('lbTitle');
+    const lbCounter = document.getElementById('lbCounter');
+    const lbDesc = document.getElementById('lbDesc');
+    const lbRawLink = document.getElementById('lbRawLink');
+    const lbZoomLabel = document.getElementById('lbZoomLabel');
+
+    function renderThumbsAndGrid() {
+      SLIDES.forEach((s, i) => {
+        const tb = document.createElement('button');
+        tb.type = 'button';
+        tb.className = 'thumb-btn' + (i === 0 ? ' active' : '');
+        tb.dataset.index = String(i);
+        tb.innerHTML = `<img src="${s.src}" alt="${s.title}" loading="lazy" /><span class="thumb-label">${i + 1}. ${s.title}</span>`;
+        tb.addEventListener('click', () => {
+          stopAutoplay();
+          showSlide(i);
+        });
+        thumbsStrip.appendChild(tb);
+
+        const card = document.createElement('article');
+        card.className = 'card';
+        card.innerHTML = `
+          <div class="card-img-wrap">
+            <img src="${s.src}" alt="${s.title}" loading="lazy" />
+          </div>
+          <div class="card-body">
+            <span class="card-cat">${i + 1}. ${s.category}</span>
+            <h3 class="card-title">${s.title}</h3>
+            <p class="card-desc">${s.desc}</p>
+          </div>
+        `;
+        card.addEventListener('click', () => {
+          stopAutoplay();
+          showSlide(i);
+          openLightbox();
+        });
+        grid.appendChild(card);
+      });
+    }
+
+    function showSlide(index) {
+      currentIndex = (index + SLIDES.length) % SLIDES.length;
+      const s = SLIDES[currentIndex];
+      mainImage.src = s.src;
+      mainImage.alt = s.title;
+      slideCategory.textContent = s.category;
+      slideCounter.textContent = `${currentIndex + 1} / ${SLIDES.length}`;
+      slideTitle.textContent = s.title;
+      slideDesc.textContent = s.desc;
+
+      const thumbs = thumbsStrip.querySelectorAll('.thumb-btn');
+      thumbs.forEach((tb, idx) => {
+        const active = idx === currentIndex;
+        tb.classList.toggle('active', active);
+        if (active) {
+          tb.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+        }
+      });
+
+      if (lightbox.classList.contains('open')) {
+        syncLightbox();
+      }
+    }
+
+    function syncLightbox() {
+      const s = SLIDES[currentIndex];
+      lbImage.src = s.src;
+      lbImage.alt = s.title;
+      lbTitle.textContent = s.title;
+      lbCounter.textContent = `${s.category} • ${currentIndex + 1} / ${SLIDES.length}`;
+      lbDesc.textContent = s.desc;
+      lbRawLink.href = s.src;
+      setZoom(false);
+    }
+
+    function setZoom(zoomed) {
+      lbZoomed = zoomed;
+      lbViewport.classList.toggle('zoomed', zoomed);
+      lbZoomLabel.textContent = zoomed ? 'Dopasuj do ekranu' : 'Zoom 1:1';
+    }
+
+    function openLightbox() {
+      stopAutoplay();
+      syncLightbox();
+      lightbox.classList.add('open');
+      document.body.style.overflow = 'hidden';
+    }
+
+    function closeLightbox() {
+      lightbox.classList.remove('open');
+      setZoom(false);
+      document.body.style.overflow = '';
+    }
+
+    function stopAutoplay() {
+      if (!autoplayTimer) return;
+      clearInterval(autoplayTimer);
+      autoplayTimer = null;
+      autoplayBtn.setAttribute('aria-pressed', 'false');
+      autoplayLabel.textContent = 'Pokaz slajdów';
+      autoplayIcon.innerHTML = '<polygon points="5 3 19 12 5 21 5 3"></polygon>';
+    }
+
+    function toggleAutoplay() {
+      if (autoplayTimer) {
+        stopAutoplay();
+        return;
+      }
+      autoplayBtn.setAttribute('aria-pressed', 'true');
+      autoplayLabel.textContent = 'Zatrzymaj pokaz';
+      autoplayIcon.innerHTML = '<rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect>';
+      autoplayTimer = setInterval(() => showSlide(currentIndex + 1), 4000);
+    }
+
+    document.getElementById('prevBtn').addEventListener('click', (e) => {
+      e.stopPropagation();
+      stopAutoplay();
+      showSlide(currentIndex - 1);
+    });
+    document.getElementById('nextBtn').addEventListener('click', (e) => {
+      e.stopPropagation();
+      stopAutoplay();
+      showSlide(currentIndex + 1);
+    });
+    document.getElementById('stage').addEventListener('click', openLightbox);
+    document.getElementById('openZoomBtn').addEventListener('click', openLightbox);
+    autoplayBtn.addEventListener('click', toggleAutoplay);
+
+    document.getElementById('lbCloseBtn').addEventListener('click', closeLightbox);
+    document.getElementById('lbPrevBtn').addEventListener('click', () => showSlide(currentIndex - 1));
+    document.getElementById('lbNextBtn').addEventListener('click', () => showSlide(currentIndex + 1));
+    document.getElementById('lbZoomBtn').addEventListener('click', () => setZoom(!lbZoomed));
+    lbViewport.addEventListener('click', (e) => {
+      if (e.target === lbImage || e.target === lbViewport) {
+        setZoom(!lbZoomed);
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft') {
+        stopAutoplay();
+        showSlide(currentIndex - 1);
+      } else if (e.key === 'ArrowRight') {
+        stopAutoplay();
+        showSlide(currentIndex + 1);
+      } else if (e.key === 'Escape' && lightbox.classList.contains('open')) {
+        closeLightbox();
+      } else if ((e.key === '+' || e.key === '=') && lightbox.classList.contains('open')) {
+        setZoom(true);
+      } else if (e.key === '-' && lightbox.classList.contains('open')) {
+        setZoom(false);
+      }
+    });
+
+    function attachSwipe(el) {
+      el.addEventListener('touchstart', (e) => {
+        if (lbZoomed && el === lbViewport) return;
+        touchStartX = e.changedTouches[0].clientX;
+      }, { passive: true });
+      el.addEventListener('touchend', (e) => {
+        if (touchStartX === null) return;
+        const dx = e.changedTouches[0].clientX - touchStartX;
+        touchStartX = null;
+        if (Math.abs(dx) > 48) {
+          stopAutoplay();
+          showSlide(dx < 0 ? currentIndex + 1 : currentIndex - 1);
+        }
+      }, { passive: true });
+    }
+
+    attachSwipe(document.getElementById('stage'));
+    attachSwipe(lbViewport);
+
+    renderThumbsAndGrid();
+  </script>
+</body>
+</html>

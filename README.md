@@ -39,68 +39,81 @@ Również sama komunikacja z systemem **Roger RACS 4** — zarówno binarny prot
 
 ## Zrzuty ekranu
 
-*(Wszystkie zrzuty ekranu wykonano z użyciem wbudowanego **Trybu demo** — dane osobowe, karty, nazwy przejść, adresy IP oraz czasy zostały zanonimizowane po stronie przeglądarki.)*
+<p align="center">
+  <a href="https://arkanista.github.io/ROGER-RACS4-Web-Manager/" target="_blank">
+    <img src="https://img.shields.io/badge/Interaktywna%20galeria-Karuzela%20%2B%20powi%C4%99kszanie%201%3A1-0284c7?style=for-the-badge" alt="Otwórz interaktywną galerię" />
+  </a>
+</p>
+
+*(Wszystkie zrzuty ekranu wykonano z użyciem wbudowanego **Trybu demo** — dane osobowe, karty, nazwy przejść, grupy, adresy IP oraz czasy zostały zanonimizowane po stronie przeglądarki. Kliknij dowolny obrazek, aby otworzyć go w natywnym powiększeniu GitHuba, albo użyj **[interaktywnej galerii z karuzelą i zoomem 1:1](https://arkanista.github.io/ROGER-RACS4-Web-Manager/)**.)*
 
 <p align="center">
-  <a href="docs/screenshots/01-users.jpg">
-    <img src="docs/screenshots/01-users.jpg" alt="Użytkownicy i karty — ROGER RACS4 Web Manager" width="100%" />
-  </a>
+  <img src="docs/screenshots/01-users.jpg" alt="Użytkownicy i karty — ROGER RACS4 Web Manager" width="100%" />
   <br />
   <em>Użytkownicy i karty — lista posiadaczy z przeliczonymi formatami 40-bit / 24-bit / 8,16, grupami i ostatnią aktywnością</em>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/10-live-events.jpg" alt="Zdarzenia na żywo (SSE) i trwała historia przejść" width="100%" />
+  <br />
+  <em>Zdarzenia na żywo (SSE) i trwała historia przejść w bazie SQLite</em>
+</p>
+
+<details>
+<summary><strong>Zobacz pozostałe zrzuty ekranu (9) — przejścia i zamki, audyt, konfiguracja TLS, opcje programu, 2FA/Passkey</strong></summary>
+
+<br />
+
+<p align="center">
+  <img src="docs/screenshots/04-doors.png" alt="Przejścia i zamki" width="100%" />
+  <br />
+  <em>Przejścia i zamki — sterowanie ryglami, trybami pracy i test łączności RS485</em>
 </p>
 
 <table>
   <tr>
     <td width="50%" align="center" valign="top">
-      <a href="docs/screenshots/02-add-user.png"><img src="docs/screenshots/02-add-user.png" alt="Dodawanie posiadacza karty" width="100%" /></a><br />
-      <em>Dodawanie posiadacza karty z odczytem z czytnika USB RUD-2</em>
+      <img src="docs/screenshots/11-audit-log.jpg" alt="Dziennik operacji i audyt zmian" width="100%" /><br />
+      <em>Dziennik operacji i audyt zmian</em>
     </td>
     <td width="50%" align="center" valign="top">
-      <a href="docs/screenshots/03-user-history.jpg"><img src="docs/screenshots/03-user-history.jpg" alt="Historia przejść użytkownika" width="100%" /></a><br />
+      <img src="docs/screenshots/03-user-history.jpg" alt="Historia przejść użytkownika" width="100%" /><br />
       <em>Historia przejść użytkownika z filtrowaniem i eksportem CSV</em>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center" valign="top">
-      <a href="docs/screenshots/04-doors.png"><img src="docs/screenshots/04-doors.png" alt="Przejścia i zamki" width="100%" /></a><br />
-      <em>Sterowanie przejściami, trybami pracy i test łączności RS485</em>
+      <img src="docs/screenshots/02-add-user.png" alt="Dodawanie posiadacza karty" width="100%" /><br />
+      <em>Dodawanie posiadacza karty z odczytem z czytnika USB RUD-2</em>
     </td>
     <td width="50%" align="center" valign="top">
-      <a href="docs/screenshots/05-prmaster-config.jpg"><img src="docs/screenshots/05-prmaster-config.jpg" alt="Konfiguracja połączenia z PR Master" width="100%" /></a><br />
+      <img src="docs/screenshots/05-prmaster-config.jpg" alt="Konfiguracja połączenia z PR Master" width="100%" /><br />
       <em>Konfiguracja połączenia z PR Master (proxy TLS 1.3 / mTLS)</em>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center" valign="top">
-      <a href="docs/screenshots/06-settings.jpg"><img src="docs/screenshots/06-settings.jpg" alt="Opcje programu i diagnostyka serwera" width="100%" /></a><br />
+      <img src="docs/screenshots/06-settings.jpg" alt="Opcje programu i diagnostyka serwera" width="100%" /><br />
       <em>Opcje programu, Tryb demo i diagnostyka serwera LXC</em>
     </td>
     <td width="50%" align="center" valign="top">
-      <a href="docs/screenshots/07-usb-reader.png"><img src="docs/screenshots/07-usb-reader.png" alt="Diagnostyka czytnika USB RUD-2" width="100%" /></a><br />
+      <img src="docs/screenshots/07-usb-reader.png" alt="Diagnostyka czytnika USB RUD-2" width="100%" /><br />
       <em>Diagnostyka czytnika biurkowego USB Roger RUD-2</em>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center" valign="top">
-      <a href="docs/screenshots/08-security-2fa.png"><img src="docs/screenshots/08-security-2fa.png" alt="Bezpieczeństwo logowania 2FA i Passkey" width="100%" /></a><br />
+      <img src="docs/screenshots/08-security-2fa.png" alt="Bezpieczeństwo logowania 2FA i Passkey" width="100%" /><br />
       <em>Bezpieczeństwo logowania — 2FA (TOTP) i klucze Passkey / FIDO2</em>
     </td>
     <td width="50%" align="center" valign="top">
-      <a href="docs/screenshots/09-my-account.png"><img src="docs/screenshots/09-my-account.png" alt="Moje konto" width="100%" /></a><br />
+      <img src="docs/screenshots/09-my-account.png" alt="Moje konto" width="100%" /><br />
       <em>Moje konto, awatar profilu i zmiana hasła</em>
     </td>
   </tr>
-  <tr>
-    <td width="50%" align="center" valign="top">
-      <a href="docs/screenshots/10-live-events.jpg"><img src="docs/screenshots/10-live-events.jpg" alt="Zdarzenia na żywo i trwała historia przejść" width="100%" /></a><br />
-      <em>Zdarzenia na żywo (SSE) i trwała historia przejść</em>
-    </td>
-    <td width="50%" align="center" valign="top">
-      <a href="docs/screenshots/11-audit-log.jpg"><img src="docs/screenshots/11-audit-log.jpg" alt="Dziennik operacji i audyt zmian" width="100%" /></a><br />
-      <em>Dziennik operacji i audyt zmian</em>
-    </td>
-  </tr>
 </table>
+
+</details>
 
 ---
 
