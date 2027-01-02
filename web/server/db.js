@@ -283,12 +283,34 @@ export async function saveAccessEvent(ev) {
     const eventDate = formatDateDDMMYYYY(ev.date, isoTimestamp);
     const eventTime = ev.time || defaultTime;
 
-    // Sprawdzenie czy nie istnieje już taki sam wpis w zbliżonym czasie
+    // Sprawdzenie czy nie istnieje już taki sam wpis z ostatnich 10 sekund
+    // (PR Master wysyła jednocześnie DOOR_EVENT oraz MON_EVENT dla tego samego przejścia,
+    // natomiast event_time w RACS 4 ma rozdzielczość 10-sekundową — bez warunku daty i okna czasu
+    // po kilku miesiącach nowe przejścia kolidowały z wpisami z poprzednich dni!).
+    const incomingUser = ev.userName || '-';
     const existing = await get(
       `SELECT id, user_id, user_name, card40 FROM access_events 
-       WHERE door_name = ? AND description = ? AND event_time = ? 
+       WHERE event_date = ?
+         AND door_name = ?
+         AND description = ?
+         AND event_time = ?
+         AND ABS(strftime('%s', timestamp) - strftime('%s', ?)) <= 10
+         AND (
+           user_name = ?
+           OR user_name IS NULL OR user_name = '' OR user_name = '-'
+           OR ? = '' OR ? = '-'
+         )
        ORDER BY id DESC LIMIT 1`,
-      [ev.doorName || '', ev.description || '', eventTime]
+      [
+        eventDate,
+        ev.doorName || '',
+        ev.description || '',
+        eventTime,
+        isoTimestamp,
+        incomingUser,
+        incomingUser,
+        incomingUser
+      ]
     );
 
     if (existing) {

@@ -645,11 +645,18 @@ export class RogerClient extends EventEmitter {
   _addLiveEvent(event) {
     const now = Date.now();
     // Sprawdzenie czy zdarzenie nie jest duplikatem w oknie 4 sekund
-    // PR Master wysyła jednocześnie DOOR_EVENT oraz MON_EVENT dla tego samego przejścia
+    // PR Master wysyła jednocześnie DOOR_EVENT oraz MON_EVENT dla tego samego przejścia.
+    // Dwie różne osoby przykładające kartę w odstępie <4 s NIE mogą być scalane.
+    const isUnknownName = (n) => !n || n === '-' || n === 'Użytkownik nieznany';
     const existing = this.recentEvents.find(existing => {
       const timeDiff = Math.abs(now - new Date(existing.timestamp).getTime());
       if (timeDiff > 4000) return false;
+      const sameUserOrMissing =
+        existing.userName === event.userName ||
+        isUnknownName(existing.userName) ||
+        isUnknownName(event.userName);
       return (
+        sameUserOrMissing &&
         existing.doorName === event.doorName &&
         existing.description === event.description &&
         (existing.time === event.time || !existing.time || !event.time)
