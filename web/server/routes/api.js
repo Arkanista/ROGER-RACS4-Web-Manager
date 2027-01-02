@@ -45,6 +45,12 @@ function readAppVersion() {
 }
 const APP_VERSION = readAppVersion();
 import { authenticateToken, requireRole, cleanIp } from '../auth.js';
+import {
+  hasPermission,
+  hasAnyPermission,
+  requirePermission,
+  requireAnyPermission
+} from '../permissions.js';
 import { rudReader } from '../rudReader.js';
 import { 
   cleanString, 
@@ -55,15 +61,35 @@ import {
 
 export const router = express.Router();
 
-// Lista subskrybentów Server-Sent Events (SSE)
-const sseClients = new Set();
+// Lista subskrybentów Server-Sent Events (SSE) z kontekstem uprawnień użytkownika
+const sseClients = new Map(); // res -> { user }
 
-function broadcastSse(payload) {
-  for (const client of sseClients) {
+function canReceiveSseEvent(user, type) {
+  if (!user) return false;
+  if (type === 'status_change' || type === 'connected') return true;
+  if (type === 'live_event') {
+    return hasPermission(user, 'events.view');
+  }
+  if (type === 'door_state') {
+    return hasAnyPermission(user, ['doors.view', 'events.view']);
+  }
+  if (type === 'usb_card_read' || type === 'usb_reader_status') {
+    return hasAnyPermission(user, ['reader.use', 'users.create', 'users.edit']);
+  }
+  if (type === 'transmission_progress' || type === 'transmission_log') {
+    return hasAnyPermission(user, ['users.create', 'users.edit', 'users.delete']);
+  }
+  return true;
+}
+
+function broadcastSse(type, data) {
+  const payload = `data: ${JSON.stringify({ type, data })}\n\n`;
+  for (const [res, meta] of sseClients.entries()) {
+    if (!canReceiveSseEvent(meta.user, type)) continue;
     try {
-      client.write(payload);
+      res.write(payload);
     } catch (_) {
-      sseClients.delete(client);
+      sseClients.delete(res);
     }
   }
 }
@@ -75,32 +101,32 @@ router.get('/health', (req, res) => {
 
 // Przekazywanie odczytów z czytnika USB Roger RUD-2 do przeglądarek przez SSE
 rudReader.on('card', (card) => {
-  broadcastSse(`data: ${JSON.stringify({ type: 'usb_card_read', data: card })}\n\n`);
+  broadcastSse('usb_card_read', card);
 });
 
 rudReader.on('status', (status) => {
-  broadcastSse(`data: ${JSON.stringify({ type: 'usb_reader_status', data: status })}\n\n`);
+  broadcastSse('usb_reader_status', status);
 });
 
 // Przekazywanie zdarzeń na żywo do przeglądarek przez SSE
 rogerClient.on('live_event', (event) => {
-  broadcastSse(`data: ${JSON.stringify({ type: 'live_event', data: event })}\n\n`);
+  broadcastSse('live_event', event);
 });
 
 rogerClient.on('door_state', (state) => {
-  broadcastSse(`data: ${JSON.stringify({ type: 'door_state', data: state })}\n\n`);
+  broadcastSse('door_state', state);
 });
 
 rogerClient.on('status_change', (status) => {
-  broadcastSse(`data: ${JSON.stringify({ type: 'status_change', data: status })}\n\n`);
+  broadcastSse('status_change', status);
 });
 
 rogerClient.on('transmission_progress', (data) => {
-  broadcastSse(`data: ${JSON.stringify({ type: 'transmission_progress', data })}\n\n`);
+  broadcastSse('transmission_progress', data);
 });
 
 rogerClient.on('transmission_log', (data) => {
-  broadcastSse(`data: ${JSON.stringify({ type: 'transmission_log', data })}\n\n`);
+  broadcastSse('transmission_log', data);
 });
 
 // SSE Endpoint (wymaga uwierzytelnienia JWT)
@@ -112,7 +138,7 @@ router.get('/events', authenticateToken, (req, res) => {
   });
 
   res.write(`data: ${JSON.stringify({ type: 'connected', isReady: rogerClient.isLoggedIn })}\n\n`);
-  sseClients.add(res);
+  sseClients.set(res, { user: req.user });
 
   req.on('close', () => {
     sseClients.delete(res);
@@ -123,7 +149,7 @@ router.get('/events', authenticateToken, (req, res) => {
  * Pobranie trwałej historii zdarzeń z bazy danych SQLite
  * Obsługuje filtry: q (search), type, door, dateFrom, dateTo, limit, offset
  */
-router.get('/events/history', authenticateToken, async (req, res) => {
+router.get('/events/history', authenticateToken, requirePermission('events.history'), async (req, res) => {
   try {
     const {
       q = '',
@@ -156,7 +182,7 @@ router.get('/events/history', authenticateToken, async (req, res) => {
 /**
  * Pobranie listy wszystkich unikalnych przejść i kontrolerów z bazy zdarzeń
  */
-router.get('/events/doors', authenticateToken, async (req, res) => {
+router.get('/events/doors', authenticateToken, requireAnyPermission(['events.view', 'events.history']), async (req, res) => {
   try {
     const doors = await getUniqueDoors();
     res.json(doors);
@@ -169,7 +195,7 @@ router.get('/events/doors', authenticateToken, async (req, res) => {
 /**
  * Pobranie ostatnich zdarzeń na żywo (z pamięci bufora lub ogona z bazy SQLite z 24h)
  */
-router.get('/events/recent', authenticateToken, async (req, res) => {
+router.get('/events/recent', authenticateToken, requirePermission('events.view'), async (req, res) => {
   const memoryEvents = rogerClient.getRecentEvents();
   if (memoryEvents && memoryEvents.length > 0) {
     return res.json(memoryEvents);
@@ -186,7 +212,7 @@ router.get('/events/recent', authenticateToken, async (req, res) => {
 /**
  * Historia użycia karty / użytkownika (z bufora serwera na żywo + trwałej bazy SQLite)
  */
-router.get('/users/:id/history', authenticateToken, async (req, res) => {
+router.get('/users/:id/history', authenticateToken, requireAnyPermission(['users.history', 'events.history']), async (req, res) => {
   try {
     const userId = parseInt(req.params.id, 10);
     if (!Number.isInteger(userId) || userId <= 0) {
@@ -314,7 +340,7 @@ router.get('/users/:id/history', authenticateToken, async (req, res) => {
 /**
  * Historia użycia konkretnej karty (np. nieznana karta z widoku zdarzeń na żywo)
  */
-router.get('/cards/:code/history', authenticateToken, async (req, res) => {
+router.get('/cards/:code/history', authenticateToken, requireAnyPermission(['users.history', 'events.history']), async (req, res) => {
   try {
     const cardCode = req.params.code;
     const limit = Math.min(parseInt(req.query.limit, 10) || 500, 2000);
@@ -413,21 +439,21 @@ router.get('/status', authenticateToken, (req, res) => {
 /**
  * Status fizycznego czytnika kart Roger RUD-2 USB
  */
-router.get('/reader/status', authenticateToken, (req, res) => {
+router.get('/reader/status', authenticateToken, requireAnyPermission(['reader.use', 'users.create', 'users.edit']), (req, res) => {
   res.json(rudReader.getStatus());
 });
 
 /**
  * Ostatnio odczytana karta z czytnika USB
  */
-router.get('/reader/last-card', authenticateToken, (req, res) => {
+router.get('/reader/last-card', authenticateToken, requireAnyPermission(['reader.use', 'users.create', 'users.edit']), (req, res) => {
   res.json(rudReader.getStatus());
 });
 
 /**
  * Wyczyszczenie ostatnio odczytanej karty
  */
-router.post('/reader/clear', authenticateToken, requireRole(['ADMIN', 'OPERATOR']), (req, res) => {
+router.post('/reader/clear', authenticateToken, requireAnyPermission(['reader.use', 'users.create', 'users.edit']), (req, res) => {
   rudReader.clearLastCard();
   res.json({ success: true });
 });
@@ -435,7 +461,7 @@ router.post('/reader/clear', authenticateToken, requireRole(['ADMIN', 'OPERATOR'
 /**
  * Wywołanie trybu odczytu karty na podłączonych agentach stacji roboczych
  */
-router.post('/reader/trigger-scan', authenticateToken, requireRole(['ADMIN', 'OPERATOR']), (req, res) => {
+router.post('/reader/trigger-scan', authenticateToken, requireAnyPermission(['reader.use', 'users.create', 'users.edit']), (req, res) => {
   const timeout = Math.min(Math.max(parseInt(req.body?.timeout, 10) || 30, 5), 120);
   const result = rudReader.triggerScan(timeout);
   res.json({ success: true, ...result });
@@ -468,7 +494,7 @@ router.post('/reader/push-card', (req, res) => {
 /**
  * Szybkie wyszukiwanie użytkownika powiązanego z kartą (40-bit, 24-bit, HEX lub Wiegand)
  */
-router.get('/reader/lookup-card', authenticateToken, async (req, res) => {
+router.get('/reader/lookup-card', authenticateToken, requirePermission('reader.use'), async (req, res) => {
   try {
     const cardInput = (req.query.card || req.query.hex || req.query.card40 || req.query.card24 || '').trim();
     if (!cardInput) {
@@ -507,7 +533,7 @@ router.get('/reader/lookup-card', authenticateToken, async (req, res) => {
  * Sprawdzenie dostępności karty transpondera (weryfikacja czy karta jest wolna czy już w użyciu)
  * Obsługuje regułę: tylko jedna karta może być przypisana do osoby
  */
-router.get('/cards/check-availability', authenticateToken, async (req, res) => {
+router.get('/cards/check-availability', authenticateToken, requireAnyPermission(['users.create', 'users.edit']), async (req, res) => {
   try {
     const cardInput = req.query.card || req.query.code || '';
     const excludeUserId = req.query.excludeUserId || null;
@@ -531,7 +557,7 @@ router.get('/cards/check-availability', authenticateToken, async (req, res) => {
 /**
  * Pobranie listy użytkowników
  */
-router.get('/users', authenticateToken, async (req, res) => {
+router.get('/users', authenticateToken, requirePermission('users.view'), async (req, res) => {
   try {
     if (!rogerClient.isLoggedIn) {
       return res.status(503).json({ error: `Brak aktywnego połączenia z PR Master (${rogerClient.host || 'nie skonfigurowano'})` });
@@ -599,7 +625,7 @@ router.get('/users', authenticateToken, async (req, res) => {
 /**
  * Pobranie szczegółów użytkownika (karta, PIN, grupy, pola dodatkowe i notatki)
  */
-router.get('/users/:id', authenticateToken, async (req, res) => {
+router.get('/users/:id', authenticateToken, requirePermission('users.view'), async (req, res) => {
   try {
     const userId = parseInt(req.params.id, 10);
     if (!Number.isInteger(userId) || userId <= 0) {
@@ -627,7 +653,7 @@ router.get('/users/:id', authenticateToken, async (req, res) => {
 /**
  * Dodanie nowego użytkownika (karta, PIN, dane, grupa, pola dodatkowe i notatki)
  */
-router.post('/users', authenticateToken, requireRole(['ADMIN', 'OPERATOR']), async (req, res) => {
+router.post('/users', authenticateToken, requirePermission('users.create'), async (req, res) => {
   try {
     let {
       firstName, lastName, transponderCode, keyboardCode, group, active,
@@ -706,7 +732,7 @@ router.post('/users', authenticateToken, requireRole(['ADMIN', 'OPERATOR']), asy
 /**
  * Edycja istniejącego użytkownika
  */
-router.put('/users/:id', authenticateToken, requireRole(['ADMIN', 'OPERATOR']), async (req, res) => {
+router.put('/users/:id', authenticateToken, requirePermission('users.edit'), async (req, res) => {
   try {
     const userId = parseInt(req.params.id, 10);
     if (!Number.isInteger(userId) || userId <= 0) {
@@ -798,7 +824,7 @@ router.put('/users/:id', authenticateToken, requireRole(['ADMIN', 'OPERATOR']), 
 /**
  * Usunięcie użytkownika
  */
-router.delete('/users/:id', authenticateToken, requireRole(['ADMIN', 'OPERATOR']), async (req, res) => {
+router.delete('/users/:id', authenticateToken, requirePermission('users.delete'), async (req, res) => {
   try {
     const userId = parseInt(req.params.id, 10);
     if (!Number.isInteger(userId) || userId <= 0) {
@@ -827,7 +853,7 @@ router.delete('/users/:id', authenticateToken, requireRole(['ADMIN', 'OPERATOR']
 /**
  * Pobranie listy grup dostępu
  */
-router.get('/groups', authenticateToken, async (req, res) => {
+router.get('/groups', authenticateToken, requireAnyPermission(['users.view', 'doors.view']), async (req, res) => {
   try {
     // Pobieramy grupy z szablonu użytkownika -1
     const tpl = await rogerClient.getUser(-1);
@@ -841,7 +867,7 @@ router.get('/groups', authenticateToken, async (req, res) => {
 /**
  * Pobranie listy drzwi i ich bieżących stanów
  */
-router.get('/doors', authenticateToken, async (req, res) => {
+router.get('/doors', authenticateToken, requirePermission('doors.view'), async (req, res) => {
   try {
     const doors = await rogerClient.getDoors();
     res.json(doors);
@@ -854,7 +880,7 @@ router.get('/doors', authenticateToken, async (req, res) => {
 /**
  * Impulsowe otwarcie drzwi (zwolnienie rygla na kilka sekund)
  */
-router.post('/doors/:id/pulse', authenticateToken, requireRole(['ADMIN', 'OPERATOR']), async (req, res) => {
+router.post('/doors/:id/pulse', authenticateToken, requirePermission('doors.pulse'), async (req, res) => {
   try {
     const doorId = parseInt(req.params.id, 10);
     if (!Number.isInteger(doorId) || doorId <= 0) {
@@ -876,7 +902,7 @@ router.post('/doors/:id/pulse', authenticateToken, requireRole(['ADMIN', 'OPERAT
 /**
  * Ustawienie trybu drzwi (Normalny / Stałe odblokowanie)
  */
-router.post('/doors/:id/mode', authenticateToken, requireRole(['ADMIN', 'OPERATOR']), async (req, res) => {
+router.post('/doors/:id/mode', authenticateToken, requirePermission('doors.mode'), async (req, res) => {
   try {
     const doorId = parseInt(req.params.id, 10);
     if (!Number.isInteger(doorId) || doorId <= 0) {
@@ -902,7 +928,7 @@ router.post('/doors/:id/mode', authenticateToken, requireRole(['ADMIN', 'OPERATO
 /**
  * Globalne odblokowanie / normalizacja wszystkich drzwi w obiekcie
  */
-router.post('/doors/entire-mode', authenticateToken, requireRole(['ADMIN', 'OPERATOR']), async (req, res) => {
+router.post('/doors/entire-mode', authenticateToken, requirePermission('doors.entire_mode'), async (req, res) => {
   try {
     const { mode } = req.body || {}; // 'unlock' | 'normal'
     if (!['unlock', 'normal'].includes(mode)) {
@@ -923,7 +949,7 @@ router.post('/doors/entire-mode', authenticateToken, requireRole(['ADMIN', 'OPER
 /**
  * Test komunikacji z pojedynczym kontrolerem drzwi / zamkiem
  */
-router.post('/doors/:id/test', authenticateToken, requireRole(['ADMIN', 'OPERATOR']), async (req, res) => {
+router.post('/doors/:id/test', authenticateToken, requirePermission('doors.test'), async (req, res) => {
   try {
     const doorId = parseInt(req.params.id, 10);
     if (!Number.isInteger(doorId) || doorId <= 0) {
@@ -942,7 +968,7 @@ router.post('/doors/:id/test', authenticateToken, requireRole(['ADMIN', 'OPERATO
 /**
  * Sekwencyjny test komunikacji ze wszystkimi zamkami naraz
  */
-router.post('/doors/test-all', authenticateToken, requireRole(['ADMIN', 'OPERATOR']), async (req, res) => {
+router.post('/doors/test-all', authenticateToken, requirePermission('doors.test'), async (req, res) => {
   try {
     const result = await rogerClient.testAllDoors();
     const ip = cleanIp(req.ip || req.socket.remoteAddress || '');
@@ -957,7 +983,7 @@ router.post('/doors/test-all', authenticateToken, requireRole(['ADMIN', 'OPERATO
 /**
  * Dziennik zdarzeń i operacji
  */
-router.get('/audit', authenticateToken, async (req, res) => {
+router.get('/audit', authenticateToken, requirePermission('audit.view'), async (req, res) => {
   try {
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 2000, 1), 5000);
     const logs = await getAuditLogs(limit);

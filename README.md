@@ -144,7 +144,7 @@ Również sama komunikacja z systemem **Roger RACS 4** — zarówno binarny prot
   - logowanie oparte na ciasteczku sesyjnym `HttpOnly; Secure; SameSite=Strict` (bez JWT w `localStorage`),
   - dwuskładnikowe uwierzytelnianie **2FA (TOTP)** + kody ratunkowe,
   - obsługa kluczy **Passkey / WebAuthn / FIDO2** (jako 2FA oraz logowanie bezhasłowe),
-  - role dostępu: `ADMIN`, `OPERATOR`, `VIEWER`,
+  - role dostępu: `ADMIN`, `OPERATOR`, `VIEWER` oraz **szczegółowa macierz 17 uprawnień** per konto (osobno odczyt / dodawanie / edycja / usuwanie / historia / eksport dla użytkowników, impuls / tryb / test RS485 / globalna zmiana trybu dla drzwi, zdarzenia na żywo, historia SQLite, audyt oraz czytnik USB RUD-2) z 4 gotowymi szablonami i pełnym egzekwowaniem po stronie API (`403`) oraz strumienia SSE,
   - ochrona przed brute-force (blokada konta i limitowanie prób po IP), nagłówki `helmet`, sanityzacja wejścia i zabezpieczenie agenta USB tokenem `AGENT_TOKEN`.
 - **Profile, awatary, Opcje programu i Tryb demo:**
   - okno **Moje konto** (wgrywanie/skalowanie zdjęcia, losowanie awatara, zmiana hasła, zarządzanie 2FA/Passkey),

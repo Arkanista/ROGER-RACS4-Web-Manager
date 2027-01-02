@@ -24,7 +24,9 @@ import {
   ChevronRightIcon
 } from './Icons.jsx';
 
-export default function AuditTab() {
+export default function AuditTab({ permissions = null }) {
+  const canViewUserHistory = permissions ? Boolean(permissions.canViewUserHistory) : true;
+  const canExportUsers = permissions ? Boolean(permissions.canExportUsers) : true;
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -167,6 +169,12 @@ export default function AuditTab() {
       case '2FA_DISABLED':
       case 'ADMIN_RESET_2FA':
         return <ShieldIcon size={14} color={action === '2FA_DEVICE_ADDED' ? '#34d399' : '#fbbf24'} />;
+      case 'PANEL_USER_CREATED':
+        return <PlusIcon size={14} color="#34d399" />;
+      case 'PANEL_USER_UPDATED':
+        return <ShieldIcon size={14} color="#38bdf8" />;
+      case 'PANEL_USER_DELETED':
+        return <TrashIcon size={14} color="#f87171" />;
       default:
         return <ActivityIcon size={14} color="var(--text-muted)" />;
     }
@@ -259,6 +267,24 @@ export default function AuditTab() {
             <ShieldIcon size={12} /> 2FA
           </span>
         );
+      case 'PANEL_USER_CREATED':
+        return (
+          <span className="badge badge-success" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap' }}>
+            <PlusIcon size={12} /> Konto panelu
+          </span>
+        );
+      case 'PANEL_USER_UPDATED':
+        return (
+          <span className="badge badge-info" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap' }}>
+            <ShieldIcon size={12} /> Uprawnienia
+          </span>
+        );
+      case 'PANEL_USER_DELETED':
+        return (
+          <span className="badge badge-danger" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap' }}>
+            <TrashIcon size={12} /> Usunięte konto
+          </span>
+        );
       default:
         return (
           <span className="badge badge-secondary" style={{ whiteSpace: 'nowrap' }}>
@@ -301,6 +327,17 @@ export default function AuditTab() {
       case '2FA_DISABLED':
       case 'ADMIN_RESET_2FA':
         return typeof details === 'string' && details ? details : (JSON.stringify(details) || action);
+      case 'PANEL_USER_CREATED':
+        return `Utworzono konto panelu: @${details?.username || target_id} (${details?.role || 'OPERATOR'}, ${details?.enabledCount ?? '?'}/${details?.totalCount ?? 17} uprawnień)`;
+      case 'PANEL_USER_UPDATED': {
+        const parts = [];
+        if (details?.roleChanged) parts.push(`rola: ${details.role}`);
+        if (details?.permissionsChanged) parts.push(`uprawnienia: ${details.enabledCount ?? '?'}/${details.totalCount ?? 17}`);
+        if (details?.passwordChanged) parts.push('nowe hasło');
+        return `Zaktualizowano konto panelu: @${details?.username || target_id}` + (parts.length ? ` (${parts.join(', ')})` : '');
+      }
+      case 'PANEL_USER_DELETED':
+        return `Usunięto konto panelu: @${details?.username || target_id}`;
       default:
         if (typeof details === 'object' && Object.keys(details).length > 0) {
           return JSON.stringify(details);
@@ -647,7 +684,7 @@ export default function AuditTab() {
                             ({log.ip})
                           </span>
                         )}
-                        {(hasCard || hasUser) && (
+                        {(hasCard || hasUser) && canViewUserHistory && (
                           <button
                             type="button"
                             className="btn btn-secondary btn-sm"

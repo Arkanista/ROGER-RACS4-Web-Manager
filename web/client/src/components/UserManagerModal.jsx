@@ -1,7 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import ConfirmModal from './ConfirmModal.jsx';
 import AvatarPreviewModal from './AvatarPreviewModal.jsx';
+import PermissionsEditor from './PermissionsEditor.jsx';
 import { authFetch } from '../utils/api.js';
+import {
+  getDefaultPermissionsForRole,
+  normalizePermissions,
+  summarizePermissions
+} from '../utils/permissions.js';
 import { formatDateTime } from '../utils/dateUtils.js';
 import {
   generateRandomAvatarUrl,
@@ -35,11 +41,24 @@ export default function UserManagerModal({ isOpen, onClose, currentUser, onCurre
 
   // Stan formularza nowego użytkownika
   const [showAddForm, setShowAddForm] = useState(false);
-  const [newUser, setNewUser] = useState({ username: '', password: '', name: '', role: 'OPERATOR', avatar: null });
+  const [newUser, setNewUser] = useState({
+    username: '',
+    password: '',
+    name: '',
+    role: 'OPERATOR',
+    avatar: null,
+    permissions: getDefaultPermissionsForRole('OPERATOR')
+  });
 
   // Stan edycji użytkownika
   const [editingUser, setEditingUser] = useState(null);
-  const [editFormData, setEditFormData] = useState({ name: '', role: 'OPERATOR', password: '', avatar: null });
+  const [editFormData, setEditFormData] = useState({
+    name: '',
+    role: 'OPERATOR',
+    password: '',
+    avatar: null,
+    permissions: getDefaultPermissionsForRole('OPERATOR')
+  });
 
   // Stan modali potwierdzenia
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -129,7 +148,14 @@ export default function UserManagerModal({ isOpen, onClose, currentUser, onCurre
       if (!res.ok) throw new Error(data.error || 'Błąd tworzenia użytkownika');
 
       const createdName = newUser.name;
-      setNewUser({ username: '', password: '', name: '', role: 'OPERATOR', avatar: null });
+      setNewUser({
+        username: '',
+        password: '',
+        name: '',
+        role: 'OPERATOR',
+        avatar: null,
+        permissions: getDefaultPermissionsForRole('OPERATOR')
+      });
       setShowAddForm(false);
       setSuccessMsg(`Użytkownik "${createdName}" został pomyślnie utworzony.`);
       await fetchUsers();
@@ -164,11 +190,17 @@ export default function UserManagerModal({ isOpen, onClose, currentUser, onCurre
       const editedName = editFormData.name || editingUser.name;
       const editedRole = editFormData.role;
       const editedAvatar = editFormData.avatar ?? null;
+      const editedPermissions = data.permissions || editFormData.permissions;
 
       setEditingUser(null);
       setSuccessMsg(`Dane użytkownika "${editedName}" zostały zaktualizowane.`);
       if (onCurrentUserUpdated && activeUser && editedId === activeUser.id) {
-        onCurrentUserUpdated({ name: editedName, role: editedRole, avatar: editedAvatar });
+        onCurrentUserUpdated({
+          name: editedName,
+          role: editedRole,
+          avatar: editedAvatar,
+          permissions: editedPermissions
+        });
       }
       await fetchUsers();
     } catch (err) {
@@ -229,7 +261,7 @@ export default function UserManagerModal({ isOpen, onClose, currentUser, onCurre
   return (
     <>
       <div className="modal-overlay" style={{ zIndex: 10020 }}>
-        <div className="modal-content" style={{ maxWidth: '1080px', width: '94vw', maxHeight: '92vh' }}>
+        <div className="modal-content" style={{ maxWidth: '1120px', width: '95vw', maxHeight: '92vh' }}>
           {/* Header */}
           <div className="modal-header">
             <div className="modal-header-left">
@@ -433,14 +465,27 @@ export default function UserManagerModal({ isOpen, onClose, currentUser, onCurre
                     <select
                       className="form-input"
                       value={newUser.role}
-                      onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}
+                      onChange={(e) => {
+                        const nextRole = e.target.value;
+                        setNewUser({
+                          ...newUser,
+                          role: nextRole,
+                          permissions: getDefaultPermissionsForRole(nextRole)
+                        });
+                      }}
                     >
                       <option value="ADMIN">ADMIN (Pełny dostęp)</option>
-                      <option value="OPERATOR">OPERATOR (Zarządzanie i edycja)</option>
-                      <option value="VIEWER">VIEWER (Tylko podgląd)</option>
+                      <option value="OPERATOR">OPERATOR (Konfigurowalne uprawnienia)</option>
+                      <option value="VIEWER">VIEWER (Domyślnie tylko podgląd)</option>
                     </select>
                   </div>
                 </div>
+
+                <PermissionsEditor
+                  role={newUser.role}
+                  permissions={newUser.permissions}
+                  onChange={(perms) => setNewUser((prev) => ({ ...prev, permissions: perms }))}
+                />
 
                 <div style={{ display: 'flex', gap: '8px' }}>
                   <button type="submit" className="btn btn-primary" style={{ fontSize: '0.82rem', padding: '6px 14px' }} disabled={loading}>
@@ -552,11 +597,18 @@ export default function UserManagerModal({ isOpen, onClose, currentUser, onCurre
                       className="form-input"
                       value={editFormData.role}
                       disabled={editingUser.is_system_account === 1 || editingUser.id === 1}
-                      onChange={(e) => setEditFormData({ ...editFormData, role: e.target.value })}
+                      onChange={(e) => {
+                        const nextRole = e.target.value;
+                        setEditFormData({
+                          ...editFormData,
+                          role: nextRole,
+                          permissions: getDefaultPermissionsForRole(nextRole)
+                        });
+                      }}
                     >
                       <option value="ADMIN">ADMIN (Pełny dostęp)</option>
-                      <option value="OPERATOR">OPERATOR (Zarządzanie i edycja)</option>
-                      <option value="VIEWER">VIEWER (Tylko podgląd)</option>
+                      <option value="OPERATOR">OPERATOR (Konfigurowalne uprawnienia)</option>
+                      <option value="VIEWER">VIEWER (Domyślnie tylko podgląd)</option>
                     </select>
                   </div>
                 </div>
@@ -571,6 +623,12 @@ export default function UserManagerModal({ isOpen, onClose, currentUser, onCurre
                     onChange={(e) => setEditFormData({ ...editFormData, password: e.target.value })}
                   />
                 </div>
+
+                <PermissionsEditor
+                  role={editFormData.role}
+                  permissions={editFormData.permissions}
+                  onChange={(perms) => setEditFormData((prev) => ({ ...prev, permissions: perms }))}
+                />
 
                 <div style={{ display: 'flex', gap: '8px' }}>
                   <button type="submit" className="btn btn-primary" style={{ fontSize: '0.82rem', padding: '6px 14px' }} disabled={loading}>
@@ -654,16 +712,43 @@ export default function UserManagerModal({ isOpen, onClose, currentUser, onCurre
                         <code>{u.username}</code>
                       </td>
                       <td style={{ padding: '10px' }}>
-                        <span style={{
-                          padding: '2px 8px',
-                          borderRadius: '12px',
-                          fontSize: '0.72rem',
-                          fontWeight: 600,
-                          background: u.role === 'ADMIN' ? 'rgba(217, 70, 239, 0.15)' : 'rgba(99, 102, 241, 0.15)',
-                          color: u.role === 'ADMIN' ? '#d946ef' : '#818cf8'
-                        }}>
-                          {u.role}
-                        </span>
+                        {(() => {
+                          const summary = summarizePermissions(u.role, u.permissions);
+                          return (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
+                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                                <span style={{
+                                  padding: '2px 8px',
+                                  borderRadius: '12px',
+                                  fontSize: '0.72rem',
+                                  fontWeight: 600,
+                                  background: u.role === 'ADMIN' ? 'rgba(217, 70, 239, 0.15)' : 'rgba(99, 102, 241, 0.15)',
+                                  color: u.role === 'ADMIN' ? '#d946ef' : '#818cf8'
+                                }}>
+                                  {u.role}
+                                </span>
+                                {u.has_custom_permissions && (
+                                  <span style={{
+                                    padding: '1px 6px',
+                                    borderRadius: '10px',
+                                    fontSize: '0.66rem',
+                                    fontWeight: 600,
+                                    background: 'rgba(56, 189, 248, 0.14)',
+                                    color: '#38bdf8'
+                                  }}>
+                                    Własne
+                                  </span>
+                                )}
+                              </div>
+                              <span style={{
+                                fontSize: '0.69rem',
+                                color: summary.tone === 'none' ? '#f87171' : summary.tone === 'readonly' ? '#fbbf24' : 'var(--text-dim)'
+                              }}>
+                                {summary.label}
+                              </span>
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td style={{ padding: '10px' }}>
                         {u.two_factor_enabled ? (
@@ -721,7 +806,13 @@ export default function UserManagerModal({ isOpen, onClose, currentUser, onCurre
                               className="action-panel-btn compact"
                               onClick={() => {
                                 setEditingUser(u);
-                                setEditFormData({ name: u.name, role: u.role, password: '', avatar: u.avatar || null });
+                                setEditFormData({
+                                  name: u.name,
+                                  role: u.role,
+                                  password: '',
+                                  avatar: u.avatar || null,
+                                  permissions: normalizePermissions(u.permissions, u.role)
+                                });
                                 setShowAddForm(false);
                               }}
                             >

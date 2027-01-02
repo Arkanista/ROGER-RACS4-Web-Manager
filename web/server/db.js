@@ -75,7 +75,8 @@ export const initDb = async () => {
     'ALTER TABLE users ADD COLUMN failed_login_attempts INTEGER DEFAULT 0',
     'ALTER TABLE users ADD COLUMN blocked_until DATETIME DEFAULT NULL',
     'ALTER TABLE users ADD COLUMN token_version INTEGER DEFAULT 0',
-    'ALTER TABLE users ADD COLUMN avatar TEXT DEFAULT NULL'
+    'ALTER TABLE users ADD COLUMN avatar TEXT DEFAULT NULL',
+    'ALTER TABLE users ADD COLUMN permissions TEXT DEFAULT NULL'
   ]) {
     try { await run(colSql); } catch (_) {}
   }

@@ -99,7 +99,18 @@ export function parseAnyCard(input, prefixHex = '3c00') {
   return { bit40: str, bit24: '', bit8_16: '', prefixHex: cleanPrefix };
 }
 
-export default function UserModal({ user: initialUser, groups = [], onClose, onSave, onSwitchUser }) {
+export default function UserModal({
+  user: initialUser,
+  groups = [],
+  canDelete = true,
+  canEditUsers = true,
+  canUseReader = true,
+  canViewHistory = true,
+  canExportHistory = true,
+  onClose,
+  onSave,
+  onSwitchUser
+}) {
   const [currentUser, setCurrentUser] = useState(initialUser);
 
   useEffect(() => {
@@ -163,17 +174,20 @@ export default function UserModal({ user: initialUser, groups = [], onClose, onS
     }
 
     // Sprawdź status fizycznego czytnika USB RUD-2 podłączonego do serwera Linux
-    authFetch('/api/reader/status')
-      .then(res => res.json())
-      .then(st => {
-        if (st && st.connected) {
-          setServerReaderConnected(true);
-        }
-      })
-      .catch(() => {});
+    if (canUseReader) {
+      authFetch('/api/reader/status')
+        .then(res => res.json())
+        .then(st => {
+          if (st && st.connected) {
+            setServerReaderConnected(true);
+          }
+        })
+        .catch(() => {});
+    }
 
     // Automatyczne nasłuchiwanie na odczyt karty z czytnika USB (przesłany przez SSE serwera)
     const handleUsbCard = (e) => {
+      if (!canUseReader) return;
       const card = e.detail;
       if (card && card.card40) {
         setFormData(prev => ({ ...prev, transponderCode: card.card40 }));
@@ -185,7 +199,7 @@ export default function UserModal({ user: initialUser, groups = [], onClose, onS
 
     window.addEventListener('roger_usb_card_read', handleUsbCard);
     return () => window.removeEventListener('roger_usb_card_read', handleUsbCard);
-  }, [authFetch]);
+  }, [authFetch, canUseReader]);
 
   // Aktywne ciągłe oczekiwanie na kartę z czytnika USB (zarówno przez SSE, jak i polling /api/reader/last-card)
   const startCardScan = async () => {
@@ -1009,7 +1023,7 @@ export default function UserModal({ user: initialUser, groups = [], onClose, onS
                             <WarningIcon size={13} color="#f87171" style={{ flexShrink: 0, marginTop: '2px' }} />
                             <span>Tylko jedna karta może być przypisana do osoby. Zapis został zablokowany, aby zapobiec konfliktom.</span>
                           </div>
-                          {cardCheck.owner && (
+                          {cardCheck.owner && canEditUsers && (
                             <div style={{ marginTop: '0.45rem' }}>
                               <button
                                 type="button"
@@ -1085,7 +1099,7 @@ export default function UserModal({ user: initialUser, groups = [], onClose, onS
                         <strong style={{ color: '#fbbf24', fontSize: '0.75rem', whiteSpace: 'nowrap' }}>{cardFormats.bit8_16}</strong>
                       </div>
                     </div>
-                    {isEditing && (
+                    {isEditing && canViewHistory && (
                       <div style={{ marginTop: '0.35rem', display: 'flex', justifyContent: 'flex-end' }}>
                         <button
                           type="button"
@@ -1227,7 +1241,7 @@ export default function UserModal({ user: initialUser, groups = [], onClose, onS
           {/* STOPKA MODALU */}
           <div className="modal-footer">
             <div>
-              {isEditing && (
+              {isEditing && canDelete && (
                 <button
                   type="button"
                   className="btn btn-danger btn-sm"
@@ -1262,7 +1276,7 @@ export default function UserModal({ user: initialUser, groups = [], onClose, onS
         </form>
       </div>
 
-      {showHistoryModal && (
+      {showHistoryModal && canViewHistory && (
         <UserHistoryModal
           user={{
             id: user?.id,
@@ -1273,6 +1287,7 @@ export default function UserModal({ user: initialUser, groups = [], onClose, onS
             group: formData.group
           }}
           cardCode={cardFormats.bit40 || formData.transponderCode}
+          canExport={canExportHistory}
           onClose={() => setShowHistoryModal(false)}
         />
       )}

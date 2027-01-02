@@ -12,7 +12,13 @@ import {
   RefreshIcon
 } from './Icons.jsx';
 
-export default function DoorsTab({ canEdit = true }) {
+export default function DoorsTab({ canEdit = true, permissions = null }) {
+  const canPulse = permissions ? Boolean(permissions.canPulse) : canEdit;
+  const canChangeMode = permissions ? Boolean(permissions.canChangeMode) : canEdit;
+  const canChangeEntireMode = permissions ? Boolean(permissions.canChangeEntireMode) : canEdit;
+  const canTest = permissions ? Boolean(permissions.canTest) : canEdit;
+  const canExport = permissions ? Boolean(permissions.canExport) : true;
+  const isReadOnly = !canPulse && !canChangeMode && !canChangeEntireMode && !canTest;
   const { confirm } = useConfirm();
   const [doors, setDoors] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -230,7 +236,7 @@ export default function DoorsTab({ canEdit = true }) {
           </div>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.65rem', alignItems: 'center' }}>
-            {!canEdit && (
+            {isReadOnly && (
               <span className="badge badge-group" style={{ alignSelf: 'center', fontSize: '0.75rem' }}>
                 Tylko podgląd
               </span>
@@ -238,27 +244,31 @@ export default function DoorsTab({ canEdit = true }) {
 
             {/* Panel 1: Diagnostyka i raport */}
             <div className="action-panel-group">
-              <button
-                type="button"
-                className="action-panel-btn"
-                onClick={handleTestAllDoors}
-                disabled={!canEdit || testingAll || loading}
-                title="Przetestuj łączność po magistrali RS485 ze wszystkimi zamkami"
-              >
-                <ActivityIcon size={14} color="#38bdf8" />
-                <span>{testingAll ? 'Testowanie...' : 'Testuj wszystkie'}</span>
-              </button>
+              {canTest && (
+                <button
+                  type="button"
+                  className="action-panel-btn"
+                  onClick={handleTestAllDoors}
+                  disabled={testingAll || loading}
+                  title="Przetestuj łączność po magistrali RS485 ze wszystkimi zamkami"
+                >
+                  <ActivityIcon size={14} color="#38bdf8" />
+                  <span>{testingAll ? 'Testowanie...' : 'Testuj wszystkie'}</span>
+                </button>
+              )}
 
-              <button
-                type="button"
-                className="action-panel-btn"
-                onClick={handlePrintDoors}
-                disabled={doors.length === 0}
-                title="Wydrukuj czarno-białe zestawienie przejść i stanu kontrolerów"
-              >
-                <PrinterIcon size={14} />
-                <span>Drukuj</span>
-              </button>
+              {canExport && (
+                <button
+                  type="button"
+                  className="action-panel-btn"
+                  onClick={handlePrintDoors}
+                  disabled={doors.length === 0}
+                  title="Wydrukuj czarno-białe zestawienie przejść i stanu kontrolerów"
+                >
+                  <PrinterIcon size={14} />
+                  <span>Drukuj</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -273,28 +283,28 @@ export default function DoorsTab({ canEdit = true }) {
             </div>
 
             {/* Panel 2: Globalne sterowanie trybem drzwi */}
-            <div className="action-panel-group">
-              <button
-                type="button"
-                className="action-panel-btn"
-                onClick={() => handleEntireMode('normal')}
-                disabled={!canEdit}
-                title="Przywróć wszystkie drzwi do normalnej kontroli dostępu"
-              >
-                <LockIcon size={14} />
-                <span>Wszystkie: Normalny</span>
-              </button>
-              <button
-                type="button"
-                className="action-panel-btn danger"
-                onClick={() => handleEntireMode('unlock')}
-                disabled={!canEdit}
-                title="Natychmiastowe odblokowanie wszystkich przejść"
-              >
-                <UnlockIcon size={14} />
-                <span>Wszystkie: Odblokuj</span>
-              </button>
-            </div>
+            {canChangeEntireMode && (
+              <div className="action-panel-group">
+                <button
+                  type="button"
+                  className="action-panel-btn"
+                  onClick={() => handleEntireMode('normal')}
+                  title="Przywróć wszystkie drzwi do normalnej kontroli dostępu"
+                >
+                  <LockIcon size={14} />
+                  <span>Wszystkie: Normalny</span>
+                </button>
+                <button
+                  type="button"
+                  className="action-panel-btn danger"
+                  onClick={() => handleEntireMode('unlock')}
+                  title="Natychmiastowe odblokowanie wszystkich przejść"
+                >
+                  <UnlockIcon size={14} />
+                  <span>Wszystkie: Odblokuj</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -419,7 +429,8 @@ export default function DoorsTab({ canEdit = true }) {
                       gap: '0.3rem'
                     }}
                     onClick={() => handleSetMode(d, 'normal')}
-                    disabled={!canEdit || isChangingMode || isTestingThis || !isUnlocked}
+                    disabled={!canChangeMode || isChangingMode || isTestingThis || !isUnlocked}
+                    title={!canChangeMode ? 'Brak uprawnienia do zmiany trybu drzwi' : undefined}
                   >
                     <LockIcon size={13} /> Normalny
                   </button>
@@ -438,7 +449,8 @@ export default function DoorsTab({ canEdit = true }) {
                       gap: '0.3rem'
                     }}
                     onClick={() => handleSetMode(d, 'unlock')}
-                    disabled={!canEdit || isChangingMode || isTestingThis || isUnlocked}
+                    disabled={!canChangeMode || isChangingMode || isTestingThis || isUnlocked}
+                    title={!canChangeMode ? 'Brak uprawnienia do zmiany trybu drzwi' : undefined}
                   >
                     <UnlockIcon size={13} /> Odblokowane
                   </button>
@@ -451,7 +463,8 @@ export default function DoorsTab({ canEdit = true }) {
                   className="btn btn-pulse"
                   style={{ width: '100%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem' }}
                   onClick={() => handlePulse(d)}
-                  disabled={!canEdit || isPulsing || isChangingMode || isTestingThis}
+                  disabled={!canPulse || isPulsing || isChangingMode || isTestingThis}
+                  title={!canPulse ? 'Brak uprawnienia do otwierania impulsowego' : undefined}
                 >
                   <PulseIcon size={14} />
                   {isPulsing ? 'Zamek zwolniony (3.5s)...' : 'Otwórz na chwilę (3.5s)'}
@@ -473,8 +486,8 @@ export default function DoorsTab({ canEdit = true }) {
                     padding: '0.35rem 0.5rem'
                   }}
                   onClick={() => handleTestDoor(d)}
-                  disabled={!canEdit || Boolean(actionInProgress[d.id]) || testingAll}
-                  title="Przetestuj łączność po magistrali RS485 z kontrolerem tego przejścia"
+                  disabled={!canTest || Boolean(actionInProgress[d.id]) || testingAll}
+                  title={!canTest ? 'Brak uprawnienia do testowania kontrolerów' : 'Przetestuj łączność po magistrali RS485 z kontrolerem tego przejścia'}
                 >
                   <ActivityIcon size={13} color="#38bdf8" />
                   {isTestingThis ? 'Testowanie łączności...' : 'Testuj połączenie'}

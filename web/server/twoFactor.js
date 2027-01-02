@@ -11,6 +11,7 @@ import {
   verifyAuthenticationResponse
 } from '@simplewebauthn/server';
 import { get, run, query } from './db.js';
+import { resolveUserPermissions } from './permissions.js';
 import {
   authenticateToken,
   requireRole,
@@ -182,7 +183,8 @@ async function issueFinalJwtAndLog(user, req, action = 'LOGIN_2FA', details = 'L
     username: user.username,
     name: user.name,
     role: user.role,
-    avatar: user.avatar || null
+    avatar: user.avatar || null,
+    permissions: resolveUserPermissions(user.role, user.permissions)
   };
 
   const token = jwt.sign(

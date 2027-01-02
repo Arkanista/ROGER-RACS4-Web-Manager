@@ -19,7 +19,7 @@ import {
   ChevronRightIcon
 } from './Icons.jsx';
 
-export default function UserHistoryModal({ user, cardCode = null, onClose, onEditUser = null }) {
+export default function UserHistoryModal({ user, cardCode = null, canExport = true, onClose, onEditUser = null }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [events, setEvents] = useState([]);
@@ -571,16 +571,18 @@ export default function UserHistoryModal({ user, cardCode = null, onClose, onEdi
             </div>
 
             {/* Eksport CSV */}
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={handleExportCSV}
-              disabled={filteredEvents.length === 0}
-              style={{ height: '32px', fontSize: '0.78rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
-              title="Pobierz historię tego użytkownika w formacie CSV"
-            >
-              <DownloadIcon size={14} /> Eksportuj CSV
-            </button>
+            {canExport && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={handleExportCSV}
+                disabled={filteredEvents.length === 0}
+                style={{ height: '32px', fontSize: '0.78rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+                title="Pobierz historię tego użytkownika w formacie CSV"
+              >
+                <DownloadIcon size={14} /> Eksportuj CSV
+              </button>
+            )}
           </div>
         </div>
 

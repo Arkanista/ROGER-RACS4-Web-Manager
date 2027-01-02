@@ -16,6 +16,8 @@ export default function ReaderDiagnosticModal({
   isOpen, 
   onClose, 
   authFetch, 
+  canEditUsers = true,
+  canCreateUsers = true,
   onEditUser, 
   onCreateUserWithCard 
 }) {
@@ -381,27 +383,31 @@ export default function ReaderDiagnosticModal({
 
                 <div>
                   {currentUserMatch ? (
-                    <button 
-                      className="btn btn-primary btn-sm"
-                      onClick={() => {
-                        onClose();
-                        if (onEditUser) onEditUser(currentUserMatch);
-                      }}
-                      style={{ fontSize: '0.78rem', padding: '0.3rem 0.65rem' }}
-                    >
-                      Edytuj użytkownika #{currentUserMatch.id}
-                    </button>
+                    canEditUsers && onEditUser ? (
+                      <button 
+                        className="btn btn-primary btn-sm"
+                        onClick={() => {
+                          onClose();
+                          onEditUser(currentUserMatch);
+                        }}
+                        style={{ fontSize: '0.78rem', padding: '0.3rem 0.65rem' }}
+                      >
+                        Edytuj użytkownika #{currentUserMatch.id}
+                      </button>
+                    ) : null
                   ) : (
-                    <button 
-                      className="btn btn-primary btn-sm"
-                      onClick={() => {
-                        onClose();
-                        if (onCreateUserWithCard) onCreateUserWithCard(currentCard);
-                      }}
-                      style={{ fontSize: '0.78rem', padding: '0.3rem 0.65rem' }}
-                    >
-                      + Przypisz / Utwórz użytkownika
-                    </button>
+                    canCreateUsers && onCreateUserWithCard ? (
+                      <button 
+                        className="btn btn-primary btn-sm"
+                        onClick={() => {
+                          onClose();
+                          onCreateUserWithCard(currentCard);
+                        }}
+                        style={{ fontSize: '0.78rem', padding: '0.3rem 0.65rem' }}
+                      >
+                        + Przypisz / Utwórz użytkownika
+                      </button>
+                    ) : null
                   )}
                 </div>
               </div>
@@ -484,27 +490,31 @@ export default function ReaderDiagnosticModal({
                       </td>
                       <td style={{ padding: '0.35rem 0.55rem', textAlign: 'right' }}>
                         {item.user ? (
-                          <button 
-                            className="btn btn-secondary btn-sm"
-                            onClick={() => {
-                              onClose();
-                              if (onEditUser) onEditUser(item.user);
-                            }}
-                            style={{ fontSize: '0.72rem', padding: '0.15rem 0.45rem' }}
-                          >
-                            Edytuj
-                          </button>
+                          canEditUsers && onEditUser ? (
+                            <button 
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => {
+                                onClose();
+                                onEditUser(item.user);
+                              }}
+                              style={{ fontSize: '0.72rem', padding: '0.15rem 0.45rem' }}
+                            >
+                              Edytuj
+                            </button>
+                          ) : <span style={{ color: 'var(--text-dim)' }}>—</span>
                         ) : (
-                          <button 
-                            className="btn btn-secondary btn-sm"
-                            onClick={() => {
-                              onClose();
-                              if (onCreateUserWithCard) onCreateUserWithCard(item.card);
-                            }}
-                            style={{ fontSize: '0.72rem', padding: '0.15rem 0.45rem' }}
-                          >
-                            + Dodaj
-                          </button>
+                          canCreateUsers && onCreateUserWithCard ? (
+                            <button 
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => {
+                                onClose();
+                                onCreateUserWithCard(item.card);
+                              }}
+                              style={{ fontSize: '0.72rem', padding: '0.15rem 0.45rem' }}
+                            >
+                              + Dodaj
+                            </button>
+                          ) : <span style={{ color: 'var(--text-dim)' }}>—</span>
                         )}
                       </td>
                     </tr>

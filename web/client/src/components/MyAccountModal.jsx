@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { authFetch } from '../utils/api.js';
 import { formatDateTime } from '../utils/dateUtils.js';
+import { PERMISSION_SECTIONS, hasPermission, summarizePermissions } from '../utils/permissions.js';
 import {
   generateRandomAvatarUrl,
   uploadAvatarImage,
@@ -378,6 +379,54 @@ export default function MyAccountModal({ isOpen, currentUser, onClose, onUserUpd
                   </span>
                 </div>
               </div>
+
+              {/* Podgląd aktywnych uprawnień konta */}
+              {(() => {
+                const effectiveUser = profile?.permissions ? profile : currentUser;
+                const summary = summarizePermissions(effectiveUser?.role, effectiveUser?.permissions);
+                return (
+                  <div style={{ marginTop: '10px', paddingTop: '10px', borderTop: '1px solid var(--border-subtle)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', gap: '8px', flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: '0.74rem', fontWeight: 600, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                        Twoje uprawnienia w panelu
+                      </span>
+                      <span className="badge badge-group" style={{ fontSize: '0.7rem' }}>
+                        {summary.label}
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                      {PERMISSION_SECTIONS.flatMap((section) => section.items).map((item) => {
+                        const allowed = hasPermission(effectiveUser, item.key);
+                        if (!allowed) return null;
+                        return (
+                          <span
+                            key={item.key}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              padding: '3px 8px',
+                              borderRadius: '999px',
+                              fontSize: '0.72rem',
+                              background: 'rgba(16, 185, 129, 0.1)',
+                              border: '1px solid rgba(16, 185, 129, 0.25)',
+                              color: '#6ee7b7'
+                            }}
+                          >
+                            <CheckIcon size={11} color="#34d399" />
+                            <span>{item.label}</span>
+                          </span>
+                        );
+                      })}
+                      {summary.count === 0 && (
+                        <span style={{ fontSize: '0.76rem', color: '#f87171' }}>
+                          Brak aktywnych uprawnień — skontaktuj się z administratorem.
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Zmiana hasła */}

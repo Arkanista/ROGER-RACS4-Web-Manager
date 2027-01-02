@@ -21,7 +21,13 @@ import {
   CloseIcon
 } from './Icons.jsx';
 
-export default function UsersTab({ groups = [], canEdit = true }) {
+export default function UsersTab({ groups = [], canEdit = true, permissions = null }) {
+  const canCreate = permissions ? Boolean(permissions.canCreate) : canEdit;
+  const canEditUsers = permissions ? Boolean(permissions.canEdit) : canEdit;
+  const canDelete = permissions ? Boolean(permissions.canDelete) : canEdit;
+  const canViewHistory = permissions ? Boolean(permissions.canViewHistory) : true;
+  const canExport = permissions ? Boolean(permissions.canExport) : true;
+  const canUseReader = permissions ? Boolean(permissions.canUseReader) : canEdit;
   const { confirm } = useConfirm();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -310,16 +316,18 @@ export default function UsersTab({ groups = [], canEdit = true }) {
           </select>
 
           <div className="action-panel-group">
-            <button
-              type="button"
-              className="action-panel-btn"
-              onClick={handlePrint}
-              disabled={sortedUsers.length === 0}
-              title="Drukuj czarno-białą tabelę użytkowników (wszystkie pozycje pasujące do filtrów)"
-            >
-              <PrinterIcon size={14} />
-              <span>Drukuj tabelę</span>
-            </button>
+            {canExport && (
+              <button
+                type="button"
+                className="action-panel-btn"
+                onClick={handlePrint}
+                disabled={sortedUsers.length === 0}
+                title="Drukuj czarno-białą tabelę użytkowników (wszystkie pozycje pasujące do filtrów)"
+              >
+                <PrinterIcon size={14} />
+                <span>Drukuj tabelę</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -332,7 +340,7 @@ export default function UsersTab({ groups = [], canEdit = true }) {
             </button>
           </div>
 
-          {canEdit && (
+          {canCreate && (
             <button className="btn btn-primary" onClick={handleAdd} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
               <PlusIcon size={14} /> Dodaj Użytkownika / Kartę
             </button>
@@ -440,9 +448,9 @@ export default function UsersTab({ groups = [], canEdit = true }) {
                     {u.card40 ? (
                       <span
                         className="badge-card40"
-                        style={{ whiteSpace: 'nowrap', cursor: 'pointer' }}
-                        onClick={() => setSelectedHistoryUser(u)}
-                        title="Kliknij, aby otworzyć historię użycia karty"
+                        style={{ whiteSpace: 'nowrap', cursor: canViewHistory ? 'pointer' : 'default' }}
+                        onClick={() => canViewHistory && setSelectedHistoryUser(u)}
+                        title={canViewHistory ? 'Kliknij, aby otworzyć historię użycia karty' : undefined}
                       >
                         <CardIcon size={12} color="#38bdf8" /> {u.card40}
                       </span>
@@ -457,9 +465,9 @@ export default function UsersTab({ groups = [], canEdit = true }) {
                     {u.card24 ? (
                       <span
                         className="badge-card24"
-                        style={{ whiteSpace: 'nowrap', cursor: 'pointer' }}
-                        onClick={() => setSelectedHistoryUser(u)}
-                        title="Kliknij, aby otworzyć historię użycia karty"
+                        style={{ whiteSpace: 'nowrap', cursor: canViewHistory ? 'pointer' : 'default' }}
+                        onClick={() => canViewHistory && setSelectedHistoryUser(u)}
+                        title={canViewHistory ? 'Kliknij, aby otworzyć historię użycia karty' : undefined}
                       >
                         {u.card24}
                       </span>
@@ -472,9 +480,9 @@ export default function UsersTab({ groups = [], canEdit = true }) {
                     {u.card8_16 ? (
                       <span
                         className="badge-card8_16"
-                        style={{ whiteSpace: 'nowrap', cursor: 'pointer' }}
-                        onClick={() => setSelectedHistoryUser(u)}
-                        title="Kliknij, aby otworzyć historię użycia karty"
+                        style={{ whiteSpace: 'nowrap', cursor: canViewHistory ? 'pointer' : 'default' }}
+                        onClick={() => canViewHistory && setSelectedHistoryUser(u)}
+                        title={canViewHistory ? 'Kliknij, aby otworzyć historię użycia karty' : undefined}
                       >
                         {u.card8_16}
                       </span>
@@ -486,11 +494,11 @@ export default function UsersTab({ groups = [], canEdit = true }) {
                   <td style={{ whiteSpace: 'nowrap', width: '1%' }}>
                     {u.lastActivity ? (
                       <div
-                        onClick={() => setSelectedHistoryUser(u)}
-                        style={{ display: 'flex', flexDirection: 'column', fontSize: '0.8rem', cursor: 'pointer' }}
-                        title="Kliknij, aby otworzyć pełną historię użycia dla tej osoby"
+                        onClick={() => canViewHistory && setSelectedHistoryUser(u)}
+                        style={{ display: 'flex', flexDirection: 'column', fontSize: '0.8rem', cursor: canViewHistory ? 'pointer' : 'default' }}
+                        title={canViewHistory ? 'Kliknij, aby otworzyć pełną historię użycia dla tej osoby' : undefined}
                       >
-                        <span style={{ fontWeight: 600, color: '#38bdf8', whiteSpace: 'nowrap', textDecoration: 'underline', textUnderlineOffset: '2px' }}>
+                        <span style={{ fontWeight: 600, color: '#38bdf8', whiteSpace: 'nowrap', textDecoration: canViewHistory ? 'underline' : 'none', textUnderlineOffset: '2px' }}>
                           {formatDate(u.lastActivity.date || u.lastActivity.timestamp)} {u.lastActivity.time || ''}
                         </span>
                         {u.lastActivity.doorName && (
@@ -523,34 +531,39 @@ export default function UsersTab({ groups = [], canEdit = true }) {
                   <td style={{ width: '100%', padding: 0 }}></td>
                   <td style={{ textAlign: 'right', whiteSpace: 'nowrap', width: '1%' }}>
                     <div style={{ display: 'inline-flex', gap: '0.4rem', whiteSpace: 'nowrap' }}>
-                      <button
-                        className="btn btn-secondary btn-sm"
-                        style={{ whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
-                        onClick={() => setSelectedHistoryUser(u)}
-                        title="Zobacz historię użycia karty i wejść użytkownika"
-                      >
-                        <HistoryIcon size={13} color="#38bdf8" /> Historia
-                      </button>
-                      {canEdit && (
-                        <>
-                          <button
-                            className="btn btn-secondary btn-sm"
-                            style={{ whiteSpace: 'nowrap' }}
-                            onClick={() => handleEdit(u)}
-                            title="Edytuj dane, kartę i PIN"
-                          >
-                            <EditIcon size={13} /> Edytuj
-                          </button>
-                          <button
-                            className="btn btn-danger btn-sm"
-                            style={{ whiteSpace: 'nowrap' }}
-                            onClick={() => handleDelete(u)}
-                            disabled={deletingId === u.id}
-                            title="Usuń użytkownika"
-                          >
-                            {deletingId === u.id ? '...' : <TrashIcon size={13} />}
-                          </button>
-                        </>
+                      {canViewHistory && (
+                        <button
+                          className="btn btn-secondary btn-sm"
+                          style={{ whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+                          onClick={() => setSelectedHistoryUser(u)}
+                          title="Zobacz historię użycia karty i wejść użytkownika"
+                        >
+                          <HistoryIcon size={13} color="#38bdf8" /> Historia
+                        </button>
+                      )}
+                      {canEditUsers && (
+                        <button
+                          className="btn btn-secondary btn-sm"
+                          style={{ whiteSpace: 'nowrap' }}
+                          onClick={() => handleEdit(u)}
+                          title="Edytuj dane, kartę i PIN"
+                        >
+                          <EditIcon size={13} /> Edytuj
+                        </button>
+                      )}
+                      {canDelete && (
+                        <button
+                          className="btn btn-danger btn-sm"
+                          style={{ whiteSpace: 'nowrap' }}
+                          onClick={() => handleDelete(u)}
+                          disabled={deletingId === u.id}
+                          title="Usuń użytkownika"
+                        >
+                          {deletingId === u.id ? '...' : <TrashIcon size={13} />}
+                        </button>
+                      )}
+                      {!canViewHistory && !canEditUsers && !canDelete && (
+                        <span style={{ color: 'var(--text-dim)', fontSize: '0.78rem' }}>—</span>
                       )}
                     </div>
                   </td>
@@ -594,6 +607,11 @@ export default function UsersTab({ groups = [], canEdit = true }) {
         <UserModal
           user={currentUser}
           groups={groups}
+          canDelete={canDelete}
+          canEditUsers={canEditUsers}
+          canUseReader={canUseReader}
+          canViewHistory={canViewHistory}
+          canExportHistory={canExport}
           onClose={() => setModalOpen(false)}
           onSave={() => {
             setModalOpen(false);
@@ -603,14 +621,15 @@ export default function UsersTab({ groups = [], canEdit = true }) {
         />
       )}
 
-      {selectedHistoryUser && (
+      {selectedHistoryUser && canViewHistory && (
         <UserHistoryModal
           user={selectedHistoryUser}
+          canExport={canExport}
           onClose={() => setSelectedHistoryUser(null)}
-          onEditUser={(u) => {
+          onEditUser={canEditUsers ? (u) => {
             setSelectedHistoryUser(null);
             handleEdit(u);
-          }}
+          } : null}
         />
       )}
     </div>

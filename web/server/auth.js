@@ -6,6 +6,13 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { run, get, query, getSetting } from './db.js';
+import {
+  resolveUserPermissions,
+  serializePermissionsForDb,
+  permissionsEqual,
+  countEnabledPermissions,
+  ALL_PERMISSION_KEYS
+} from './permissions.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -196,7 +203,7 @@ export const authenticateToken = async (req, res, next) => {
 
   try {
     const dbUser = await get(
-      'SELECT id, username, name, role, avatar, COALESCE(token_version, 0) as token_version, blocked_until FROM users WHERE id = ?',
+      'SELECT id, username, name, role, avatar, permissions, COALESCE(token_version, 0) as token_version, blocked_until FROM users WHERE id = ?',
       [decoded.id]
     );
 
@@ -218,6 +225,7 @@ export const authenticateToken = async (req, res, next) => {
       name: dbUser.name,
       role: dbUser.role,
       avatar: dbUser.avatar || null,
+      permissions: resolveUserPermissions(dbUser.role, dbUser.permissions),
       token_version: Number(dbUser.token_version || 0)
     };
     next();
@@ -336,7 +344,8 @@ router.post('/login', authIpRateLimiter(20, 5 * 60 * 1000, 'login'), async (req,
           username: user.username,
           name: user.name,
           role: user.role,
-          avatar: user.avatar || null
+          avatar: user.avatar || null,
+          permissions: resolveUserPermissions(user.role, user.permissions)
         }
       });
     }
@@ -359,7 +368,8 @@ router.post('/login', authIpRateLimiter(20, 5 * 60 * 1000, 'login'), async (req,
       username: user.username,
       name: user.name,
       role: user.role,
-      avatar: user.avatar || null
+      avatar: user.avatar || null,
+      permissions: resolveUserPermissions(user.role, user.permissions)
     };
 
     const token = jwt.sign(
@@ -390,7 +400,7 @@ router.post('/logout', (req, res) => {
 router.get('/me', authenticateToken, async (req, res) => {
   try {
     const user = await get(
-      `SELECT id, username, name, role, avatar, last_login, created_at,
+      `SELECT id, username, name, role, avatar, permissions, last_login, created_at,
               COALESCE(two_factor_enabled, 0) as two_factor_enabled,
               two_factor_secret,
               (SELECT COUNT(*) FROM user_totp_devices WHERE user_id = users.id) as totp_devices_count,
@@ -406,6 +416,7 @@ router.get('/me', authenticateToken, async (req, res) => {
     );
     delete user.two_factor_secret;
     user.two_factor_enabled = hasActive2FA ? 1 : 0;
+    user.permissions = resolveUserPermissions(user.role, user.permissions);
 
     res.json(user);
   } catch (err) {
@@ -489,7 +500,7 @@ router.post('/change-password', authenticateToken, async (req, res) => {
 router.get('/users', authenticateToken, requireRole(['ADMIN']), async (req, res) => {
   try {
     const users = await query(`
-      SELECT id, username, name, role, avatar, last_login, created_at,
+      SELECT id, username, name, role, avatar, permissions, last_login, created_at,
              COALESCE(two_factor_enabled, 0) as two_factor_enabled,
              (SELECT COUNT(*) FROM user_totp_devices WHERE user_id = users.id) as totp_devices_count,
              (SELECT COUNT(*) FROM user_webauthn_credentials WHERE user_id = users.id) as webauthn_keys_count,
@@ -497,7 +508,12 @@ router.get('/users', authenticateToken, requireRole(['ADMIN']), async (req, res)
       FROM users 
       ORDER BY id ASC
     `);
-    res.json(users);
+    const mapped = users.map((u) => ({
+      ...u,
+      permissions: resolveUserPermissions(u.role, u.permissions),
+      has_custom_permissions: Boolean(u.permissions && u.role !== 'ADMIN')
+    }));
+    res.json(mapped);
   } catch (err) {
     res.status(500).json({ error: 'Błąd pobierania listy użytkowników' });
   }
@@ -506,7 +522,7 @@ router.get('/users', authenticateToken, requireRole(['ADMIN']), async (req, res)
 // Dodanie nowego użytkownika panelu
 router.post('/users', authenticateToken, requireRole(['ADMIN']), async (req, res) => {
   try {
-    const { username, password, name, role, avatar } = req.body || {};
+    const { username, password, name, role, avatar, permissions } = req.body || {};
     if (!username || !password || !name) {
       return res.status(400).json({ error: 'Wypełnij wszystkie wymagane pola' });
     }
@@ -530,6 +546,10 @@ router.post('/users', authenticateToken, requireRole(['ADMIN']), async (req, res
       return res.status(400).json({ error: 'Imię i nazwisko nie może być puste.' });
     }
     const validRole = ['ADMIN', 'OPERATOR', 'VIEWER'].includes(role) ? role : 'OPERATOR';
+    const permissionsJson = validRole === 'ADMIN'
+      ? null
+      : (permissions !== undefined ? serializePermissionsForDb(validRole, permissions) : null);
+    const resolvedPerms = resolveUserPermissions(validRole, permissionsJson);
 
     const existing = await get('SELECT id FROM users WHERE username = ?', [cleanUsername]);
     if (existing) {
@@ -538,11 +558,34 @@ router.post('/users', authenticateToken, requireRole(['ADMIN']), async (req, res
 
     const hashed = await bcrypt.hash(String(password), 10);
     const result = await run(
-      'INSERT INTO users (username, password, name, role, avatar) VALUES (?, ?, ?, ?, ?)',
-      [cleanUsername, hashed, cleanName, validRole, cleanAvatar]
+      'INSERT INTO users (username, password, name, role, avatar, permissions) VALUES (?, ?, ?, ?, ?, ?)',
+      [cleanUsername, hashed, cleanName, validRole, cleanAvatar, permissionsJson]
     );
 
-    res.json({ success: true, id: result.id, message: 'Użytkownik utworzony' });
+    const ip = cleanIp(req.ip || req.socket?.remoteAddress || '');
+    await run(
+      "INSERT INTO activity_logs (user_id, username, action, target_id, details, ip) VALUES (?, ?, 'PANEL_USER_CREATED', ?, ?, ?)",
+      [
+        req.user.id,
+        req.user.username,
+        String(result.id),
+        JSON.stringify({
+          username: cleanUsername,
+          role: validRole,
+          enabledCount: countEnabledPermissions(resolvedPerms),
+          totalCount: ALL_PERMISSION_KEYS.length,
+          customPermissions: Boolean(permissionsJson)
+        }),
+        ip
+      ]
+    ).catch(() => {});
+
+    res.json({
+      success: true,
+      id: result.id,
+      permissions: resolvedPerms,
+      message: 'Użytkownik utworzony'
+    });
   } catch (err) {
     res.status(500).json({ error: 'Błąd tworzenia użytkownika' });
   }
@@ -555,9 +598,9 @@ router.put('/users/:id', authenticateToken, requireRole(['ADMIN']), async (req, 
     if (!Number.isInteger(targetId) || targetId <= 0) {
       return res.status(400).json({ error: 'Nieprawidłowe ID użytkownika' });
     }
-    const { name, role, password, avatar } = req.body || {};
+    const { name, role, password, avatar, permissions } = req.body || {};
 
-    const user = await get('SELECT id, username, role, avatar FROM users WHERE id = ?', [targetId]);
+    const user = await get('SELECT id, username, role, avatar, permissions FROM users WHERE id = ?', [targetId]);
     if (!user) return res.status(404).json({ error: 'Użytkownik nie istnieje' });
 
     let nextAvatar = user.avatar || null;
@@ -581,6 +624,20 @@ router.put('/users/:id', authenticateToken, requireRole(['ADMIN']), async (req, 
     const validRole = ['ADMIN', 'OPERATOR', 'VIEWER'].includes(role) ? role : user.role;
     const roleChanged = validRole !== user.role;
 
+    const prevResolved = resolveUserPermissions(user.role, user.permissions);
+    let nextPermissionsJson;
+    if (validRole === 'ADMIN') {
+      nextPermissionsJson = null;
+    } else if (permissions !== undefined) {
+      nextPermissionsJson = serializePermissionsForDb(validRole, permissions);
+    } else if (roleChanged) {
+      nextPermissionsJson = null;
+    } else {
+      nextPermissionsJson = user.permissions ?? null;
+    }
+    const nextResolved = resolveUserPermissions(validRole, nextPermissionsJson);
+    const permissionsChanged = !permissionsEqual(prevResolved, nextResolved);
+
     const hasPasswordInput = typeof password === 'string' && password.trim().length > 0;
     if (hasPasswordInput) {
       const trimmedPwd = password.trim();
@@ -589,19 +646,51 @@ router.put('/users/:id', authenticateToken, requireRole(['ADMIN']), async (req, 
       }
       const hashed = await bcrypt.hash(trimmedPwd, 10);
       await run(
-        'UPDATE users SET name = ?, role = ?, avatar = ?, password = ?, token_version = COALESCE(token_version, 0) + 1 WHERE id = ?',
-        [cleanName, validRole, nextAvatar, hashed, targetId]
+        'UPDATE users SET name = ?, role = ?, avatar = ?, permissions = ?, password = ?, token_version = COALESCE(token_version, 0) + 1 WHERE id = ?',
+        [cleanName, validRole, nextAvatar, nextPermissionsJson, hashed, targetId]
       );
-    } else if (roleChanged) {
+    } else if (roleChanged || permissionsChanged) {
       await run(
-        'UPDATE users SET name = ?, role = ?, avatar = ?, token_version = COALESCE(token_version, 0) + 1 WHERE id = ?',
-        [cleanName, validRole, nextAvatar, targetId]
+        'UPDATE users SET name = ?, role = ?, avatar = ?, permissions = ?, token_version = COALESCE(token_version, 0) + 1 WHERE id = ?',
+        [cleanName, validRole, nextAvatar, nextPermissionsJson, targetId]
       );
     } else {
-      await run('UPDATE users SET name = ?, role = ?, avatar = ? WHERE id = ?', [cleanName, validRole, nextAvatar, targetId]);
+      await run(
+        'UPDATE users SET name = ?, role = ?, avatar = ?, permissions = ? WHERE id = ?',
+        [cleanName, validRole, nextAvatar, nextPermissionsJson, targetId]
+      );
     }
 
-    res.json({ success: true, message: 'Dane użytkownika zaktualizowane' });
+    const ip = cleanIp(req.ip || req.socket?.remoteAddress || '');
+    const changedKeys = permissionsChanged
+      ? ALL_PERMISSION_KEYS.filter((k) => Boolean(prevResolved[k]) !== Boolean(nextResolved[k]))
+      : [];
+    await run(
+      "INSERT INTO activity_logs (user_id, username, action, target_id, details, ip) VALUES (?, ?, 'PANEL_USER_UPDATED', ?, ?, ?)",
+      [
+        req.user.id,
+        req.user.username,
+        String(targetId),
+        JSON.stringify({
+          username: user.username,
+          role: validRole,
+          roleChanged,
+          permissionsChanged,
+          changedPermissions: changedKeys,
+          passwordChanged: hasPasswordInput,
+          enabledCount: countEnabledPermissions(nextResolved),
+          totalCount: ALL_PERMISSION_KEYS.length
+        }),
+        ip
+      ]
+    ).catch(() => {});
+
+    res.json({
+      success: true,
+      permissions: nextResolved,
+      sessionRevoked: Boolean(hasPasswordInput || roleChanged || permissionsChanged),
+      message: 'Dane użytkownika zaktualizowane'
+    });
   } catch (err) {
     res.status(500).json({ error: 'Błąd edycji użytkownika' });
   }
@@ -634,6 +723,18 @@ router.delete('/users/:id', authenticateToken, requireRole(['ADMIN']), async (re
     await run('DELETE FROM user_webauthn_credentials WHERE user_id = ?', [targetId]);
     await run('DELETE FROM user_auth_challenges WHERE user_id = ?', [targetId]);
     await run('DELETE FROM users WHERE id = ?', [targetId]);
+
+    const ip = cleanIp(req.ip || req.socket?.remoteAddress || '');
+    await run(
+      "INSERT INTO activity_logs (user_id, username, action, target_id, details, ip) VALUES (?, ?, 'PANEL_USER_DELETED', ?, ?, ?)",
+      [
+        req.user.id,
+        req.user.username,
+        String(targetId),
+        JSON.stringify({ username: targetUser.username }),
+        ip
+      ]
+    ).catch(() => {});
 
     res.json({ success: true, message: 'Użytkownik został usunięty' });
   } catch (err) {

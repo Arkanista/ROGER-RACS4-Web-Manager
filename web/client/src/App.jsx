@@ -15,6 +15,7 @@ import SettingsModal from './components/SettingsModal.jsx';
 import PrMasterConfigModal from './components/PrMasterConfigModal.jsx';
 import HeaderClock from './components/HeaderClock.jsx';
 import { authFetch } from './utils/api.js';
+import { hasPermission, hasAnyPermission } from './utils/permissions.js';
 import {
   isDemoMode,
   setDemoMode,
@@ -58,6 +59,43 @@ export default function App() {
   const displayUser = currentUser
     ? (demoMode ? anonymizeCurrentUser(currentUser) : currentUser)
     : null;
+
+  // Wyliczone uprawnienia zalogowanego użytkownika (egzekwowane także po stronie serwera)
+  const canViewUsers = hasPermission(currentUser, 'users.view');
+  const canCreateUsers = hasPermission(currentUser, 'users.create');
+  const canEditUsers = hasPermission(currentUser, 'users.edit');
+  const canDeleteUsers = hasPermission(currentUser, 'users.delete');
+  const canViewUserHistory = hasPermission(currentUser, 'users.history');
+  const canExportUsers = hasPermission(currentUser, 'users.export');
+
+  const canViewDoors = hasPermission(currentUser, 'doors.view');
+  const canPulseDoors = hasPermission(currentUser, 'doors.pulse');
+  const canChangeDoorMode = hasPermission(currentUser, 'doors.mode');
+  const canChangeEntireDoorMode = hasPermission(currentUser, 'doors.entire_mode');
+  const canTestDoors = hasPermission(currentUser, 'doors.test');
+  const canExportDoors = hasPermission(currentUser, 'doors.export');
+
+  const canViewEvents = hasPermission(currentUser, 'events.view');
+  const canViewEventsHistory = hasPermission(currentUser, 'events.history');
+  const canExportEvents = hasPermission(currentUser, 'events.export');
+
+  const canViewAudit = hasPermission(currentUser, 'audit.view');
+  const canUseReader = hasPermission(currentUser, 'reader.use');
+  const canAccessReaderBackend = hasAnyPermission(currentUser, ['reader.use', 'users.create', 'users.edit']);
+
+  const availableTabs = [
+    canViewUsers ? 'users' : null,
+    canViewDoors ? 'doors' : null,
+    canViewEvents ? 'live' : null,
+    canViewAudit ? 'audit' : null
+  ].filter(Boolean);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    if (availableTabs.length > 0 && !availableTabs.includes(activeTab)) {
+      setActiveTab(availableTabs[0]);
+    }
+  }, [currentUser, activeTab, canViewUsers, canViewDoors, canViewEvents, canViewAudit]);
 
   // Pamiętanie aktywnej zakładki przy odświeżeniu strony
   const [activeTab, setActiveTab] = useState(() => {
@@ -153,6 +191,7 @@ export default function App() {
   }, [handleLogout]);
 
   const fetchRecentEvents = useCallback(async () => {
+    if (!hasPermission(currentUser, 'events.view')) return;
     try {
       const res = await authFetch('/api/events/recent');
       if (res.ok) {
@@ -164,7 +203,7 @@ export default function App() {
     } catch (e) {
       console.error(e);
     }
-  }, []);
+  }, [currentUser]);
 
   const handleOpenRogerUser = useCallback(async (userId, userName, eventContext) => {
     if (userId) {
@@ -193,7 +232,7 @@ export default function App() {
     });
   }, []);
 
-  // Pobieranie statusu i grup po zalogowaniu
+  // Pobieranie statusu i grup po zalogowaniu (zgodnie z uprawnieniami konta)
   useEffect(() => {
     if (!currentUser) return;
 
@@ -204,10 +243,12 @@ export default function App() {
           const data = await res.json();
           setStatus(data);
         }
-        const rRes = await authFetch('/api/reader/status');
-        if (rRes.ok) {
-          const rData = await rRes.json();
-          setUsbReaderStatus(rData);
+        if (canAccessReaderBackend) {
+          const rRes = await authFetch('/api/reader/status');
+          if (rRes.ok) {
+            const rData = await rRes.json();
+            setUsbReaderStatus(rData);
+          }
         }
       } catch (e) {
         setStatus({ connected: false, ready: false });
@@ -215,6 +256,7 @@ export default function App() {
     };
 
     const fetchGroups = async () => {
+      if (!canViewUsers && !canViewDoors) return;
       try {
         const res = await authFetch('/api/groups');
         if (res.ok) {
@@ -228,11 +270,13 @@ export default function App() {
 
     checkStatus();
     fetchGroups();
-    fetchRecentEvents();
+    if (canViewEvents) {
+      fetchRecentEvents();
+    }
 
     const interval = setInterval(checkStatus, 5000);
     return () => clearInterval(interval);
-  }, [currentUser, fetchRecentEvents, demoMode]);
+  }, [currentUser, fetchRecentEvents, demoMode, canAccessReaderBackend, canViewUsers, canViewDoors, canViewEvents]);
 
   // Globalne uchwyty do wywoływania konsoli transmisji z dowolnego komponentu
   useEffect(() => {
@@ -424,16 +468,18 @@ export default function App() {
               </div>
             )}
 
-            <button
-              type="button"
-              className="action-panel-btn"
-              onClick={() => setShowReaderDiagnostic(true)}
-              title="Otwórz diagnostykę czytnika USB RUD-2, testowanie kart i powiązanych użytkowników"
-            >
-              <span className={`status-dot ${usbReaderStatus?.connected ? 'online' : 'offline'}`} style={{ width: '8px', height: '8px' }} />
-              <span>{usbReaderStatus?.connected ? 'Czytnik USB' : 'USB nieaktywny'}</span>
-              <CardIcon size={14} color="var(--text-muted)" />
-            </button>
+            {canUseReader && (
+              <button
+                type="button"
+                className="action-panel-btn"
+                onClick={() => setShowReaderDiagnostic(true)}
+                title="Otwórz diagnostykę czytnika USB RUD-2, testowanie kart i powiązanych użytkowników"
+              >
+                <span className={`status-dot ${usbReaderStatus?.connected ? 'online' : 'offline'}`} style={{ width: '8px', height: '8px' }} />
+                <span>{usbReaderStatus?.connected ? 'Czytnik USB' : 'USB nieaktywny'}</span>
+                <CardIcon size={14} color="var(--text-muted)" />
+              </button>
+            )}
           </div>
 
           {/* Panel 2: Administracja i bezpieczeństwo (Konta | Opcje | 2FA / Passkey) */}
@@ -548,83 +594,136 @@ export default function App() {
       </header>
 
       {/* Zakładki nawigacyjne */}
-      <nav className="tabs-nav">
-        <button
-          className={`tab-btn ${activeTab === 'users' ? 'active' : ''}`}
-          onClick={() => setActiveTab('users')}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}
-        >
-          <UsersIcon size={16} /> Użytkownicy & Karty
-        </button>
-
-        <button
-          className={`tab-btn ${activeTab === 'doors' ? 'active' : ''}`}
-          onClick={() => setActiveTab('doors')}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}
-        >
-          <DoorIcon size={16} /> Przejścia & Zamki
-        </button>
-
-        <button
-          className={`tab-btn ${activeTab === 'live' ? 'active' : ''}`}
-          onClick={() => {
-            setActiveTab('live');
-            setUnreadLiveCount(0);
-          }}
-          style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}
-        >
-          <LiveIcon size={16} color={activeTab === 'live' ? '#38bdf8' : '#94a3b8'} /> Zdarzenia na żywo
-          {unreadLiveCount > 0 && (
-            <span
-              className="badge badge-danger"
-              style={{
-                marginLeft: '0.45rem',
-                padding: '0.15rem 0.45rem',
-                fontSize: '0.72rem',
-                borderRadius: '6px'
-              }}
+      {availableTabs.length > 0 && (
+        <nav className="tabs-nav">
+          {canViewUsers && (
+            <button
+              className={`tab-btn ${activeTab === 'users' ? 'active' : ''}`}
+              onClick={() => setActiveTab('users')}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}
             >
-              +{unreadLiveCount}
-            </span>
+              <UsersIcon size={16} /> Użytkownicy & Karty
+            </button>
           )}
-        </button>
 
-        <button
-          className={`tab-btn ${activeTab === 'audit' ? 'active' : ''}`}
-          onClick={() => setActiveTab('audit')}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}
-        >
-          <HistoryIcon size={16} /> Dziennik Operacji
-        </button>
-      </nav>
+          {canViewDoors && (
+            <button
+              className={`tab-btn ${activeTab === 'doors' ? 'active' : ''}`}
+              onClick={() => setActiveTab('doors')}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}
+            >
+              <DoorIcon size={16} /> Przejścia & Zamki
+            </button>
+          )}
+
+          {canViewEvents && (
+            <button
+              className={`tab-btn ${activeTab === 'live' ? 'active' : ''}`}
+              onClick={() => {
+                setActiveTab('live');
+                setUnreadLiveCount(0);
+              }}
+              style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}
+            >
+              <LiveIcon size={16} color={activeTab === 'live' ? '#38bdf8' : '#94a3b8'} /> Zdarzenia na żywo
+              {unreadLiveCount > 0 && (
+                <span
+                  className="badge badge-danger"
+                  style={{
+                    marginLeft: '0.45rem',
+                    padding: '0.15rem 0.45rem',
+                    fontSize: '0.72rem',
+                    borderRadius: '6px'
+                  }}
+                >
+                  +{unreadLiveCount}
+                </span>
+              )}
+            </button>
+          )}
+
+          {canViewAudit && (
+            <button
+              className={`tab-btn ${activeTab === 'audit' ? 'active' : ''}`}
+              onClick={() => setActiveTab('audit')}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}
+            >
+              <HistoryIcon size={16} /> Dziennik Operacji
+            </button>
+          )}
+        </nav>
+      )}
 
       {/* Główna treść */}
       <main className="main-content">
-        {activeTab === 'users' && (
-          <UsersTab
-            key={`users-${demoMode ? 'demo' : 'real'}`}
-            groups={groups}
-            canEdit={currentUser.role === 'ADMIN' || currentUser.role === 'OPERATOR'}
-          />
-        )}
-        {activeTab === 'doors' && (
-          <DoorsTab
-            key={`doors-${demoMode ? 'demo' : 'real'}`}
-            canEdit={currentUser.role === 'ADMIN' || currentUser.role === 'OPERATOR'}
-          />
-        )}
-        {activeTab === 'live' && (
-          <LiveEventsTab
-            key={`live-${demoMode ? 'demo' : 'real'}`}
-            events={liveEvents}
-            isConnected={status.connected}
-            onClearEvents={() => setLiveEvents([])}
-            onOpenUser={handleOpenRogerUser}
-            onOpenHistory={setHistoryModalTarget}
-          />
-        )}
-        {activeTab === 'audit' && (
-          <AuditTab key={`audit-${demoMode ? 'demo' : 'real'}`} />
+        {availableTabs.length === 0 ? (
+          <div className="settings-card" style={{ maxWidth: '520px', margin: '3rem auto', textAlign: 'center', alignItems: 'center', padding: '2rem' }}>
+            <LockIcon size={28} color="#f59e0b" />
+            <h3 style={{ margin: '0.5rem 0 0.25rem', fontSize: '1.05rem', color: 'var(--text-main)' }}>
+              Brak przypisanych sekcji
+            </h3>
+            <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-muted)' }}>
+              To konto nie ma obecnie włączonego dostępu do żadnej zakładki panelu. Skontaktuj się z administratorem systemu.
+            </p>
+          </div>
+        ) : (
+          <>
+            {activeTab === 'users' && canViewUsers && (
+              <UsersTab
+                key={`users-${demoMode ? 'demo' : 'real'}`}
+                groups={groups}
+                canEdit={canEditUsers}
+                permissions={{
+                  canCreate: canCreateUsers,
+                  canEdit: canEditUsers,
+                  canDelete: canDeleteUsers,
+                  canViewHistory: canViewUserHistory || canViewEventsHistory,
+                  canExport: canExportUsers,
+                  canUseReader: canAccessReaderBackend
+                }}
+              />
+            )}
+            {activeTab === 'doors' && canViewDoors && (
+              <DoorsTab
+                key={`doors-${demoMode ? 'demo' : 'real'}`}
+                canEdit={canPulseDoors || canChangeDoorMode || canChangeEntireDoorMode || canTestDoors}
+                permissions={{
+                  canPulse: canPulseDoors,
+                  canChangeMode: canChangeDoorMode,
+                  canChangeEntireMode: canChangeEntireDoorMode,
+                  canTest: canTestDoors,
+                  canExport: canExportDoors
+                }}
+              />
+            )}
+            {activeTab === 'live' && canViewEvents && (
+              <LiveEventsTab
+                key={`live-${demoMode ? 'demo' : 'real'}`}
+                events={liveEvents}
+                isConnected={status.connected}
+                onClearEvents={() => setLiveEvents([])}
+                onOpenUser={(canEditUsers || canCreateUsers) ? handleOpenRogerUser : null}
+                onOpenHistory={(canViewUserHistory || canViewEventsHistory) ? setHistoryModalTarget : null}
+                permissions={{
+                  canViewHistory: canViewEventsHistory,
+                  canExport: canExportEvents,
+                  canEditUsers,
+                  canCreateUsers,
+                  canViewUserHistory: canViewUserHistory || canViewEventsHistory
+                }}
+              />
+            )}
+            {activeTab === 'audit' && canViewAudit && (
+              <AuditTab
+                key={`audit-${demoMode ? 'demo' : 'real'}`}
+                permissions={{
+                  canViewUserHistory: canViewUserHistory || canViewEventsHistory,
+                  canEditUsers,
+                  canExportUsers
+                }}
+              />
+            )}
+          </>
         )}
       </main>
 
@@ -689,6 +788,11 @@ export default function App() {
         <UserModal
           user={editingRogerUser}
           groups={groups}
+          canDelete={canDeleteUsers}
+          canEditUsers={canEditUsers}
+          canUseReader={canAccessReaderBackend}
+          canViewHistory={canViewUserHistory || canViewEventsHistory}
+          canExportHistory={canExportUsers}
           onClose={() => setEditingRogerUser(null)}
           onSave={() => {
             setEditingRogerUser(null);
@@ -702,11 +806,12 @@ export default function App() {
         <UserHistoryModal
           user={historyModalTarget.user}
           cardCode={historyModalTarget.cardCode}
+          canExport={canExportUsers || canExportEvents}
           onClose={() => setHistoryModalTarget(null)}
-          onEditUser={(user) => {
+          onEditUser={canEditUsers ? (user) => {
             setHistoryModalTarget(null);
             handleOpenRogerUser(user.id, user.name);
-          }}
+          } : null}
         />
       )}
 
@@ -722,24 +827,28 @@ export default function App() {
       />
 
       {/* Modal diagnostyki czytnika USB Roger RUD-2 */}
-      <ReaderDiagnosticModal
-        isOpen={showReaderDiagnostic}
-        onClose={() => setShowReaderDiagnostic(false)}
-        authFetch={authFetch}
-        onEditUser={(user) => {
-          setShowReaderDiagnostic(false);
-          setEditingRogerUser(user);
-        }}
-        onCreateUserWithCard={(card) => {
-          setShowReaderDiagnostic(false);
-          setEditingRogerUser({
-            id: -1,
-            firstName: '',
-            lastName: '',
-            transponderCode: card.card40 || card.hex || ''
-          });
-        }}
-      />
+      {canUseReader && (
+        <ReaderDiagnosticModal
+          isOpen={showReaderDiagnostic}
+          onClose={() => setShowReaderDiagnostic(false)}
+          authFetch={authFetch}
+          canEditUsers={canEditUsers}
+          canCreateUsers={canCreateUsers}
+          onEditUser={canEditUsers ? (user) => {
+            setShowReaderDiagnostic(false);
+            setEditingRogerUser(user);
+          } : null}
+          onCreateUserWithCard={canCreateUsers ? (card) => {
+            setShowReaderDiagnostic(false);
+            setEditingRogerUser({
+              id: -1,
+              firstName: '',
+              lastName: '',
+              transponderCode: card.card40 || card.hex || ''
+            });
+          } : null}
+        />
+      )}
     </div>
   );
 }

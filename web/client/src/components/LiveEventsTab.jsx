@@ -27,7 +27,13 @@ import {
 import { printCleanReport } from '../utils/printReport.js';
 import { formatDate } from '../utils/dateUtils.js';
 
-export default function LiveEventsTab({ events = [], isConnected = true, onClearEvents, onOpenUser, onOpenHistory }) {
+export default function LiveEventsTab({ events = [], isConnected = true, onClearEvents, onOpenUser, onOpenHistory, permissions = null }) {
+  const canViewHistory = permissions ? Boolean(permissions.canViewHistory) : true;
+  const canExport = permissions ? Boolean(permissions.canExport) : true;
+  const canEditUsers = permissions ? Boolean(permissions.canEditUsers) : Boolean(onOpenUser);
+  const canCreateUsers = permissions ? Boolean(permissions.canCreateUsers) : Boolean(onOpenUser);
+  const canViewUserHistory = permissions ? Boolean(permissions.canViewUserHistory) : Boolean(onOpenHistory);
+
   // Tryb widoku: 'live' (na żywo SSE) lub 'history' (trwała historia z bazy SQLite)
   const [viewMode, setViewMode] = useState('live');
 
@@ -207,7 +213,7 @@ export default function LiveEventsTab({ events = [], isConnected = true, onClear
 
   // Automatyczne pobieranie przy wejściu w tryb historii lub zmianie kluczowych filtrów
   useEffect(() => {
-    if (viewMode === 'history') {
+    if (viewMode === 'history' && canViewHistory) {
       fetchHistory(1);
       setPage(1);
     }
@@ -549,19 +555,21 @@ export default function LiveEventsTab({ events = [], isConnected = true, onClear
             </span>
           </button>
 
-          <button
-            type="button"
-            className={`action-panel-btn ${viewMode === 'history' ? 'active' : ''}`}
-            onClick={() => setViewMode('history')}
-          >
-            <HistoryIcon size={14} color={viewMode === 'history' ? '#60a5fa' : '#a78bfa'} />
-            <span>Trwała historia (SQLite)</span>
-            {historyTotal > 0 && (
-              <span className="badge badge-group" style={{ fontSize: '0.7rem', padding: '0.1rem 0.4rem' }}>
-                {historyTotal}
-              </span>
-            )}
-          </button>
+          {canViewHistory && (
+            <button
+              type="button"
+              className={`action-panel-btn ${viewMode === 'history' ? 'active' : ''}`}
+              onClick={() => setViewMode('history')}
+            >
+              <HistoryIcon size={14} color={viewMode === 'history' ? '#60a5fa' : '#a78bfa'} />
+              <span>Trwała historia (SQLite)</span>
+              {historyTotal > 0 && (
+                <span className="badge badge-group" style={{ fontSize: '0.7rem', padding: '0.1rem 0.4rem' }}>
+                  {historyTotal}
+                </span>
+              )}
+            </button>
+          )}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', fontSize: '0.85rem', color: 'var(--text-dim)' }}>
@@ -670,27 +678,31 @@ export default function LiveEventsTab({ events = [], isConnected = true, onClear
             </select>
 
             <div className="action-panel-group">
-              <button
-                type="button"
-                className="action-panel-btn"
-                onClick={handleExportCsv}
-                disabled={filteredLiveEvents.length === 0}
-                title="Eksportuj widoczne zdarzenia do pliku CSV"
-              >
-                <DownloadIcon size={14} />
-                <span>CSV</span>
-              </button>
+              {canExport && (
+                <>
+                  <button
+                    type="button"
+                    className="action-panel-btn"
+                    onClick={handleExportCsv}
+                    disabled={filteredLiveEvents.length === 0}
+                    title="Eksportuj widoczne zdarzenia do pliku CSV"
+                  >
+                    <DownloadIcon size={14} />
+                    <span>CSV</span>
+                  </button>
 
-              <button
-                type="button"
-                className="action-panel-btn"
-                onClick={handlePrintLive}
-                disabled={filteredLiveEvents.length === 0}
-                title="Drukuj czarno-białą tabelę bieżących zdarzeń z bufora"
-              >
-                <PrinterIcon size={14} />
-                <span>Drukuj</span>
-              </button>
+                  <button
+                    type="button"
+                    className="action-panel-btn"
+                    onClick={handlePrintLive}
+                    disabled={filteredLiveEvents.length === 0}
+                    title="Drukuj czarno-białą tabelę bieżących zdarzeń z bufora"
+                  >
+                    <PrinterIcon size={14} />
+                    <span>Drukuj</span>
+                  </button>
+                </>
+              )}
 
               {onClearEvents && (
                 <button
@@ -809,27 +821,31 @@ export default function LiveEventsTab({ events = [], isConnected = true, onClear
                 <RefreshIcon size={14} className={historyLoading ? 'spin' : ''} />
               </button>
 
-              <button
-                type="button"
-                className="action-panel-btn"
-                onClick={handleExportCsv}
-                disabled={historyEvents.length === 0}
-                title="Eksportuj wyszukaną historię do CSV"
-              >
-                <DownloadIcon size={14} />
-                <span>CSV</span>
-              </button>
+              {canExport && (
+                <>
+                  <button
+                    type="button"
+                    className="action-panel-btn"
+                    onClick={handleExportCsv}
+                    disabled={historyEvents.length === 0}
+                    title="Eksportuj wyszukaną historię do CSV"
+                  >
+                    <DownloadIcon size={14} />
+                    <span>CSV</span>
+                  </button>
 
-              <button
-                type="button"
-                className="action-panel-btn"
-                onClick={handlePrintHistory}
-                disabled={historyLoading || isPrintingHistory || historyTotal === 0}
-                title="Drukuj czarno-białą tabelę wszystkich stron historii zgodnie z zastosowanymi filtrami"
-              >
-                <PrinterIcon size={14} />
-                <span>{isPrintingHistory ? 'Przygotowywanie...' : 'Drukuj'}</span>
-              </button>
+                  <button
+                    type="button"
+                    className="action-panel-btn"
+                    onClick={handlePrintHistory}
+                    disabled={historyLoading || isPrintingHistory || historyTotal === 0}
+                    title="Drukuj czarno-białą tabelę wszystkich stron historii zgodnie z zastosowanymi filtrami"
+                  >
+                    <PrinterIcon size={14} />
+                    <span>{isPrintingHistory ? 'Przygotowywanie...' : 'Drukuj'}</span>
+                  </button>
+                </>
+              )}
             </div>
           </form>
 
@@ -1109,7 +1125,7 @@ export default function LiveEventsTab({ events = [], isConnected = true, onClear
                       {/* Użytkownik */}
                       <td style={{ whiteSpace: 'nowrap', width: '1%' }}>
                         {hasRealUser ? (
-                          onOpenUser ? (
+                          onOpenUser && canEditUsers ? (
                             <button
                               type="button"
                               onClick={() => onOpenUser(ev.userId, ev.userName)}
@@ -1231,7 +1247,7 @@ export default function LiveEventsTab({ events = [], isConnected = true, onClear
                       {/* Akcje */}
                       <td style={{ textAlign: 'center', whiteSpace: 'nowrap', width: '1%' }}>
                         <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap' }}>
-                          {(hasRealUser || ev.card40 || ev.card24) && onOpenHistory && (
+                          {(hasRealUser || ev.card40 || ev.card24) && onOpenHistory && canViewUserHistory && (
                             <button
                               className="btn btn-secondary btn-sm"
                               style={{ padding: '0.2rem 0.5rem', fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '0.25rem', whiteSpace: 'nowrap' }}
@@ -1244,7 +1260,7 @@ export default function LiveEventsTab({ events = [], isConnected = true, onClear
                               <HistoryIcon size={12} color="#38bdf8" /> Historia
                             </button>
                           )}
-                          {hasRealUser && onOpenUser && (
+                          {hasRealUser && onOpenUser && canEditUsers && (
                             <button
                               className="btn btn-secondary btn-sm"
                               style={{ padding: '0.2rem 0.5rem', fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '0.25rem', whiteSpace: 'nowrap' }}
@@ -1254,7 +1270,7 @@ export default function LiveEventsTab({ events = [], isConnected = true, onClear
                               <EditIcon size={12} /> Edytuj
                             </button>
                           )}
-                          {isUnknownCard && onOpenUser && (ev.card40 || ev.card24) && (
+                          {isUnknownCard && onOpenUser && canCreateUsers && (ev.card40 || ev.card24) && (
                             <button
                               className="btn btn-secondary btn-sm"
                               style={{
@@ -1273,7 +1289,9 @@ export default function LiveEventsTab({ events = [], isConnected = true, onClear
                               <PlusIcon size={12} /> Przypisz
                             </button>
                           )}
-                          {!hasRealUser && (!onOpenHistory || (!ev.card40 && !ev.card24)) && (!isUnknownCard || !(ev.card40 || ev.card24)) && (
+                          {(!((hasRealUser || ev.card40 || ev.card24) && onOpenHistory && canViewUserHistory)) &&
+                           (!(hasRealUser && onOpenUser && canEditUsers)) &&
+                           (!(isUnknownCard && onOpenUser && canCreateUsers && (ev.card40 || ev.card24))) && (
                             <span style={{ color: 'var(--text-dim)', whiteSpace: 'nowrap' }}>—</span>
                           )}
                         </div>
