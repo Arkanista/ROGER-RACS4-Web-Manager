@@ -46,7 +46,8 @@ export default function SettingsModal({ isOpen, onClose, onOpenPrMasterConfig, d
     session_timeout_days: '7',
     audit_log_retention_days: '180',
     access_events_retention_days: '365',
-    app_url: ''
+    app_url: '',
+    hide_disabled_sensor_events: false
   });
   const [rogerConfig, setRogerConfig] = useState(null);
   const [systemStatus, setSystemStatus] = useState(null);
@@ -67,7 +68,8 @@ export default function SettingsModal({ isOpen, onClose, onOpenPrMasterConfig, d
           session_timeout_days: String(data.settings.session_timeout_days ?? '7'),
           audit_log_retention_days: String(data.settings.audit_log_retention_days ?? '180'),
           access_events_retention_days: String(data.settings.access_events_retention_days ?? '365'),
-          app_url: String(data.settings.app_url ?? '')
+          app_url: String(data.settings.app_url ?? ''),
+          hide_disabled_sensor_events: String(data.settings.hide_disabled_sensor_events) === 'true'
         });
       }
       if (data.rogerConfig) {
@@ -128,7 +130,8 @@ export default function SettingsModal({ isOpen, onClose, onOpenPrMasterConfig, d
           session_timeout_days: parseInt(form.session_timeout_days, 10),
           audit_log_retention_days: parseInt(form.audit_log_retention_days, 10),
           access_events_retention_days: parseInt(form.access_events_retention_days, 10),
-          app_url: form.app_url.trim()
+          app_url: form.app_url.trim(),
+          hide_disabled_sensor_events: Boolean(form.hide_disabled_sensor_events)
         })
       });
       const data = await parseJsonResponseSafe(res, 'Nie udało się zapisać ustawień');
@@ -138,7 +141,8 @@ export default function SettingsModal({ isOpen, onClose, onOpenPrMasterConfig, d
           session_timeout_days: String(data.settings.session_timeout_days),
           audit_log_retention_days: String(data.settings.audit_log_retention_days),
           access_events_retention_days: String(data.settings.access_events_retention_days),
-          app_url: String(data.settings.app_url)
+          app_url: String(data.settings.app_url),
+          hide_disabled_sensor_events: String(data.settings.hide_disabled_sensor_events) === 'true'
         });
       }
       setFeedback({ type: 'success', text: 'Ustawienia programu zostały zapisane.' });
@@ -429,6 +433,51 @@ export default function SettingsModal({ isOpen, onClose, onOpenPrMasterConfig, d
                       ))}
                     </div>
                   </div>
+                </div>
+              </div>
+
+              <div className="settings-card">
+                <div className="settings-card-title" style={{ marginBottom: '6px' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                    <EyeOffIcon size={14} /> Ukrywanie zdarzeń nieobecnych czujników
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={form.hide_disabled_sensor_events}
+                    aria-label="Ukrywaj zdarzenia czujnika dla przejść bez czujnika"
+                    disabled={loadingSettings}
+                    onClick={() => setForm((f) => ({ ...f, hide_disabled_sensor_events: !f.hide_disabled_sensor_events }))}
+                    style={{
+                      position: 'relative',
+                      width: '44px',
+                      height: '24px',
+                      borderRadius: '999px',
+                      border: form.hide_disabled_sensor_events ? '1px solid rgba(16, 185, 129, 0.7)' : '1px solid var(--border-panel)',
+                      background: form.hide_disabled_sensor_events ? '#10b981' : 'rgba(51, 65, 85, 0.85)',
+                      cursor: loadingSettings ? 'not-allowed' : 'pointer',
+                      padding: 0,
+                      flexShrink: 0,
+                      transition: 'background 0.2s ease, border-color 0.2s ease'
+                    }}
+                  >
+                    <span
+                      style={{
+                        position: 'absolute',
+                        top: '2px',
+                        left: form.hide_disabled_sensor_events ? '22px' : '2px',
+                        width: '18px',
+                        height: '18px',
+                        borderRadius: '50%',
+                        background: '#ffffff',
+                        boxShadow: '0 1px 3px rgba(0, 0, 0, 0.35)',
+                        transition: 'left 0.2s ease'
+                      }}
+                    />
+                  </button>
+                </div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                  Ukrywa fałszywe komunikaty czujnika otwarcia drzwi (<code>[004]</code>, <code>[005]</code>, <code>[501]</code>, <code>[502]</code>) w Zdarzeniach na żywo i historii SQLite dla przejść, na których wyłączono opcję „Czujnik drzwi obecny”. Rekordy w bazie nie są usuwane.
                 </div>
               </div>
 

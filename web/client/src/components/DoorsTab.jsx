@@ -184,7 +184,11 @@ export default function DoorsTab({ isAdmin = false, canEdit = true, permissions 
       const res = await authFetch(`/api/doors/${door.id}/settings`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sensorEnabled: nextEnabled, sensorInverted: nextInverted })
+        body: JSON.stringify({
+          doorName: door.name || '',
+          sensorEnabled: nextEnabled,
+          sensorInverted: nextInverted
+        })
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));

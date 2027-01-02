@@ -22,9 +22,12 @@ import {
   getUserUsageHistory,
   getUniqueDoors,
   getSettings,
+  getSetting,
   saveSettings,
   cleanupOldRecords,
   getAllDoorSettings,
+  getDisabledSensorDoorNames,
+  isDoorSensorEventDescription,
   saveDoorSettings
 } from '../db.js';
 
@@ -120,8 +123,36 @@ rudReader.on('status', (status) => {
   broadcastSse('usb_reader_status', status);
 });
 
+// Cache filtra ukrywania zdarzeń czujników dla przejść z wyłączonym czujnikiem
+let sensorFilterCache = { hide: false, disabledDoorNames: new Set(), loadedAt: 0 };
+
+async function refreshSensorFilterCache() {
+  try {
+    const [hideVal, disabledNames] = await Promise.all([
+      getSetting('hide_disabled_sensor_events', 'false'),
+      getDisabledSensorDoorNames()
+    ]);
+    sensorFilterCache = {
+      hide: String(hideVal) === 'true',
+      disabledDoorNames: new Set(disabledNames),
+      loadedAt: Date.now()
+    };
+  } catch (_) {}
+  return sensorFilterCache;
+}
+
+function shouldHideSensorEvent(event, cache = sensorFilterCache) {
+  if (!cache || !cache.hide || cache.disabledDoorNames.size === 0) return false;
+  if (!event || !event.doorName) return false;
+  return cache.disabledDoorNames.has(event.doorName) && isDoorSensorEventDescription(event.description);
+}
+
+// Inicjalne załadowanie cache filtra po starcie modułu
+setTimeout(() => { refreshSensorFilterCache().catch(() => {}); }, 500);
+
 // Przekazywanie zdarzeń na żywo do przeglądarek przez SSE
 rogerClient.on('live_event', (event) => {
+  if (shouldHideSensorEvent(event)) return;
   broadcastSse('live_event', event);
 });
 
@@ -173,12 +204,16 @@ router.get('/events/history', authenticateToken, requirePermission('events.histo
       offset = 0
     } = req.query;
 
+    const filterState = await refreshSensorFilterCache();
+    const excludeSensorDoors = filterState.hide ? [...filterState.disabledDoorNames] : [];
+
     const result = await getAccessEvents({
       search: q,
       type,
       door,
       dateFrom,
       dateTo,
+      excludeSensorDoors,
       limit: Math.min(Math.max(parseInt(limit, 10) || 200, 1), 10000),
       offset: Math.max(parseInt(offset, 10) || 0, 0)
     });
@@ -208,17 +243,21 @@ router.get('/events/doors', authenticateToken, requireAnyPermission(['events.vie
  * Pobranie ostatnich zdarzeń na żywo (z pamięci bufora lub ogona z bazy SQLite z 24h)
  */
 router.get('/events/recent', authenticateToken, requirePermission('events.view'), async (req, res) => {
-  const memoryEvents = rogerClient.getRecentEvents();
-  if (memoryEvents && memoryEvents.length > 0) {
-    return res.json(memoryEvents);
+  const filterState = await refreshSensorFilterCache();
+  let events = rogerClient.getRecentEvents();
+  if (!events || events.length === 0) {
+    // Gdy bufor w pamięci RAM jest pusty (np. świeżo po restarcie serwera),
+    // załaduj ogon zdarzeń z ostatnich 24h bezpośrednio z trwałej bazy SQLite!
+    const tail = await getRecentEvents24h();
+    if (tail && tail.length > 0) {
+      rogerClient.recentEvents = [...tail];
+    }
+    events = rogerClient.getRecentEvents();
   }
-  // Gdy bufor w pamięci RAM jest pusty (np. świeżo po restarcie serwera),
-  // załaduj ogon zdarzeń z ostatnich 24h bezpośrednio z trwałej bazy SQLite!
-  const tail = await getRecentEvents24h();
-  if (tail && tail.length > 0) {
-    rogerClient.recentEvents = [...tail];
+  if (filterState.hide && filterState.disabledDoorNames.size > 0) {
+    events = events.filter(ev => !shouldHideSensorEvent(ev, filterState));
   }
-  res.json(rogerClient.getRecentEvents());
+  res.json(events);
 });
 
 /**
@@ -885,14 +924,26 @@ router.get('/doors', authenticateToken, requirePermission('doors.view'), async (
       rogerClient.getDoors(),
       getAllDoorSettings()
     ]);
+    let backfilled = false;
     const enriched = doors.map(d => {
       const ds = doorSettings[Number(d.id)];
+      if (ds && !ds.doorName && d.name) {
+        backfilled = true;
+        saveDoorSettings(d.id, {
+          sensorEnabled: ds.sensorEnabled,
+          sensorInverted: ds.sensorInverted,
+          doorName: d.name
+        }).catch(() => {});
+      }
       return {
         ...d,
         sensorEnabled: ds ? ds.sensorEnabled : true,
         sensorInverted: ds ? ds.sensorInverted : false
       };
     });
+    if (backfilled) {
+      refreshSensorFilterCache().catch(() => {});
+    }
     res.json(enriched);
   } catch (err) {
     console.error('API /doors błąd:', err.message);
@@ -912,10 +963,19 @@ router.put('/doors/:id/settings', authenticateToken, requireRole(['ADMIN']), asy
     }
     const sensorEnabled = req.body?.sensorEnabled !== false;
     const sensorInverted = Boolean(req.body?.sensorInverted);
+    let doorName = String(req.body?.doorName || '').trim();
+    if (!doorName) {
+      try {
+        const doors = await rogerClient.getDoors();
+        const found = doors.find(d => Number(d.id) === doorId);
+        if (found?.name) doorName = found.name;
+      } catch (_) {}
+    }
 
-    const saved = await saveDoorSettings(doorId, { sensorEnabled, sensorInverted });
+    const saved = await saveDoorSettings(doorId, { sensorEnabled, sensorInverted, doorName });
+    await refreshSensorFilterCache();
     const ip = cleanIp(req.ip || req.socket.remoteAddress || '');
-    await logAudit('UPDATE_DOOR_SETTINGS', doorId, { sensorEnabled: saved.sensorEnabled, sensorInverted: saved.sensorInverted }, req.user?.username || 'admin', ip);
+    await logAudit('UPDATE_DOOR_SETTINGS', doorId, { doorName: saved.doorName, sensorEnabled: saved.sensorEnabled, sensorInverted: saved.sensorInverted }, req.user?.username || 'admin', ip);
 
     res.json({ success: true, ...saved });
   } catch (err) {
@@ -1113,7 +1173,13 @@ router.post('/settings', authenticateToken, requireRole(['ADMIN']), async (req, 
       updates.app_url = rawUrl;
     }
 
+    if (body.hide_disabled_sensor_events !== undefined) {
+      const val = body.hide_disabled_sensor_events === true || String(body.hide_disabled_sensor_events) === 'true';
+      updates.hide_disabled_sensor_events = val ? 'true' : 'false';
+    }
+
     const saved = await saveSettings(updates);
+    await refreshSensorFilterCache();
     const ip = cleanIp(req.ip || req.socket?.remoteAddress || '');
     await logAudit('SETTINGS_UPDATED', 'system', updates, req.user?.username || 'admin', ip);
 

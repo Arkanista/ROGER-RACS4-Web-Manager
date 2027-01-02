@@ -206,11 +206,16 @@ export const initDb = async () => {
   await run(`
     CREATE TABLE IF NOT EXISTS door_settings (
       door_id INTEGER PRIMARY KEY,
+      door_name TEXT DEFAULT '',
       sensor_enabled INTEGER DEFAULT 1,
       sensor_inverted INTEGER DEFAULT 0,
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )
   `);
+
+  try {
+    await run("ALTER TABLE door_settings ADD COLUMN door_name TEXT DEFAULT ''");
+  } catch (_) {}
 
   // Poprawka bezpieczeństwa: wyczyszczenie ewentualnych jawnych kodów PIN drzwi z lokalnej bazy SQLite
   await run("UPDATE user_pins SET pin_code = '' WHERE pin_code != ''");
@@ -345,10 +350,19 @@ export async function saveAccessEvent(ev) {
 /**
  * Pobranie historii zdarzeń z bazy danych z filtrami i paginacją
  */
-export async function getAccessEvents({ limit = 100, offset = 0, search = '', type = 'ALL', dateFrom = '', dateTo = '', door = '' } = {}) {
+export async function getAccessEvents({ limit = 100, offset = 0, search = '', type = 'ALL', dateFrom = '', dateTo = '', door = '', excludeSensorDoors = [] } = {}) {
   try {
     const conditions = [];
     const params = [];
+
+    if (Array.isArray(excludeSensorDoors) && excludeSensorDoors.length > 0) {
+      const cleanDoors = excludeSensorDoors.map(d => String(d || '').trim()).filter(Boolean);
+      if (cleanDoors.length > 0) {
+        const placeholders = cleanDoors.map(() => '?').join(', ');
+        conditions.push(`NOT (door_name IN (${placeholders}) AND (description LIKE '%[004]%' OR description LIKE '%[005]%' OR description LIKE '%[501]%' OR description LIKE '%[502]%'))`);
+        params.push(...cleanDoors);
+      }
+    }
 
     if (type && type !== 'ALL') {
       conditions.push('event_type = ?');
@@ -790,7 +804,8 @@ export const DEFAULT_SETTINGS = {
   session_timeout_days: '7',
   audit_log_retention_days: '180',
   access_events_retention_days: '365',
-  app_url: process.env.APP_URL || ''
+  app_url: process.env.APP_URL || '',
+  hide_disabled_sensor_events: 'false'
 };
 
 const ALLOWED_SETTING_KEYS = new Set(Object.keys(DEFAULT_SETTINGS));
@@ -872,12 +887,18 @@ export async function cleanupOldRecords() {
 // USTAWIENIA CZUJNIKÓW PRZEJŚĆ / ZAMKÓW
 // ==============================================================================
 
+export function isDoorSensorEventDescription(desc) {
+  const s = String(desc || '');
+  return /\[(004|005|501|502)\]/.test(s);
+}
+
 export async function getAllDoorSettings() {
   try {
-    const rows = await query('SELECT door_id, sensor_enabled, sensor_inverted FROM door_settings');
+    const rows = await query('SELECT door_id, door_name, sensor_enabled, sensor_inverted FROM door_settings');
     const map = {};
     for (const row of rows) {
       map[Number(row.door_id)] = {
+        doorName: row.door_name || '',
         sensorEnabled: row.sensor_enabled !== 0,
         sensorInverted: Boolean(row.sensor_inverted)
       };
@@ -889,24 +910,37 @@ export async function getAllDoorSettings() {
   }
 }
 
-export async function saveDoorSettings(doorId, { sensorEnabled = true, sensorInverted = false } = {}) {
+export async function getDisabledSensorDoorNames() {
+  try {
+    const rows = await query("SELECT door_name FROM door_settings WHERE sensor_enabled = 0 AND door_name IS NOT NULL AND door_name != ''");
+    return rows.map(r => String(r.door_name).trim()).filter(Boolean);
+  } catch (err) {
+    console.error('[DB GET DISABLED SENSOR DOORS ERROR]', err.message);
+    return [];
+  }
+}
+
+export async function saveDoorSettings(doorId, { sensorEnabled = true, sensorInverted = false, doorName = '' } = {}) {
   const id = parseInt(doorId, 10);
   if (!Number.isInteger(id) || id <= 0) {
     throw new Error('Nieprawidłowe ID drzwi');
   }
   const enabledVal = sensorEnabled ? 1 : 0;
   const invertedVal = sensorInverted ? 1 : 0;
+  const cleanName = String(doorName || '').trim();
   await run(
-    `INSERT INTO door_settings (door_id, sensor_enabled, sensor_inverted, updated_at)
-     VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+    `INSERT INTO door_settings (door_id, door_name, sensor_enabled, sensor_inverted, updated_at)
+     VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
      ON CONFLICT(door_id) DO UPDATE SET
+       door_name = CASE WHEN excluded.door_name != '' THEN excluded.door_name ELSE door_settings.door_name END,
        sensor_enabled = excluded.sensor_enabled,
        sensor_inverted = excluded.sensor_inverted,
        updated_at = CURRENT_TIMESTAMP`,
-    [id, enabledVal, invertedVal]
+    [id, cleanName, enabledVal, invertedVal]
   );
   return {
     doorId: id,
+    doorName: cleanName,
     sensorEnabled: Boolean(enabledVal),
     sensorInverted: Boolean(invertedVal)
   };
