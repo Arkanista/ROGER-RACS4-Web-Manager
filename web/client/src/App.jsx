@@ -413,6 +413,8 @@ export default function App() {
 
   return (
     <div className="app-container">
+      {/* Przyklejony górny pasek: nagłówek + główne zakładki */}
+      <div className="app-top-sticky">
       {/* Górny pasek nawigacyjny */}
       <header className="app-header">
         <div className="header-left">
@@ -656,6 +658,7 @@ export default function App() {
           )}
         </nav>
       )}
+      </div>
 
       {/* Główna treść */}
       <main className="main-content">

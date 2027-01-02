@@ -93,6 +93,7 @@ export default function DoorsTab({ isAdmin = false, canEdit = true, permissions 
   const { confirm } = useConfirm();
   const [doors, setDoors] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [actionInProgress, setActionInProgress] = useState({});
   const [testResults, setTestResults] = useState({});
   const [testingAll, setTestingAll] = useState(false);
@@ -125,6 +126,18 @@ export default function DoorsTab({ isAdmin = false, canEdit = true, permissions 
       setError(err.message);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleManualRefresh = async () => {
+    setRefreshing(true);
+    setError(null);
+    try {
+      await Promise.all([fetchDoors(true), fetchZones(true)]);
+      const nowStr = new Date().toLocaleTimeString('pl-PL');
+      setSuccessMsg(`Odświeżono listę przejść i stref z PR Master (${nowStr}).`);
+    } finally {
+      setRefreshing(false);
     }
   };
 
@@ -525,12 +538,12 @@ export default function DoorsTab({ isAdmin = false, canEdit = true, permissions 
               <button
                 type="button"
                 className="action-panel-btn"
-                onClick={() => { fetchDoors(true); fetchZones(true); }}
-                disabled={loading}
-                title="Odśwież stan przejść i topologię stref"
+                onClick={handleManualRefresh}
+                disabled={loading || refreshing}
+                title="Wymuś odświeżenie listy przejść i topologii stref z PR Master"
               >
-                <RefreshIcon size={14} className={loading ? 'spin' : ''} />
-                <span>Odśwież</span>
+                <RefreshIcon size={14} className={(loading || refreshing) ? 'spin' : ''} />
+                <span>{refreshing ? 'Odświeżanie...' : 'Odśwież'}</span>
               </button>
             </div>
 
