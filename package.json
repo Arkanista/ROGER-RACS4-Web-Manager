@@ -1,6 +1,6 @@
 {
   "name": "roger-racs4-web-manager",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Nowoczesny panel WWW do zarządzania systemem kontroli dostępu Roger RACS 4 (PR Master) i czytnikiem USB RUD-2",
   "type": "module",
   "scripts": {

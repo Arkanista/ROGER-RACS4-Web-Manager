@@ -26,7 +26,7 @@ import (
 )
 
 var (
-	appVersion  = "1.4.0"
+	appVersion  = "1.4.1"
 	buildCommit = "dev"
 	buildDate   = "unknown"
 )
