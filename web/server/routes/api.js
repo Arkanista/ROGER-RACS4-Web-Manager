@@ -128,12 +128,42 @@ let sensorFilterCache = { hide: false, disabledDoorNames: new Set(), loadedAt: 0
 
 async function refreshSensorFilterCache() {
   try {
-    const [hideVal, disabledNames] = await Promise.all([
+    const [hideVal, allDoorSettings] = await Promise.all([
       getSetting('hide_disabled_sensor_events', 'false'),
-      getDisabledSensorDoorNames()
+      getAllDoorSettings()
     ]);
+    const hide = String(hideVal) === 'true';
+
+    // Jeśli są przejścia z wyłączonym czujnikiem, które nie mają jeszcze zapisanej nazwy door_name,
+    // automatycznie dociągnij nazwy z PR Master i uzupełnij bazę bez konieczności odwiedzania zakładki Przejścia.
+    const missingNameIds = Object.entries(allDoorSettings)
+      .filter(([, ds]) => !ds.sensorEnabled && !ds.doorName)
+      .map(([id]) => Number(id));
+
+    if (missingNameIds.length > 0 && rogerClient.isLoggedIn) {
+      try {
+        const doors = await rogerClient.getDoors();
+        for (const d of doors) {
+          const ds = allDoorSettings[Number(d.id)];
+          if (ds && !ds.doorName && d.name) {
+            ds.doorName = d.name;
+            await saveDoorSettings(d.id, {
+              sensorEnabled: ds.sensorEnabled,
+              sensorInverted: ds.sensorInverted,
+              doorName: d.name
+            });
+          }
+        }
+      } catch (_) {}
+    }
+
+    const disabledNames = Object.values(allDoorSettings)
+      .filter(ds => !ds.sensorEnabled && ds.doorName)
+      .map(ds => String(ds.doorName).trim())
+      .filter(Boolean);
+
     sensorFilterCache = {
-      hide: String(hideVal) === 'true',
+      hide,
       disabledDoorNames: new Set(disabledNames),
       loadedAt: Date.now()
     };
@@ -162,6 +192,9 @@ rogerClient.on('door_state', (state) => {
 
 rogerClient.on('status_change', (status) => {
   broadcastSse('status_change', status);
+  if (status?.isLoggedIn) {
+    setTimeout(() => { refreshSensorFilterCache().catch(() => {}); }, 2500);
+  }
 });
 
 rogerClient.on('transmission_progress', (data) => {
