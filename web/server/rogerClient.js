@@ -1659,51 +1659,68 @@ export class RogerClient extends EventEmitter {
   }
 
   /**
-   * Pobranie listy czytników / drzwi skonfigurowanych w systemie
+   * Pobranie listy czytników / drzwi skonfigurowanych w systemie.
+   * Lista nazw i ID z GET_ReaderNamesXML jest buforowana przez 60 s, aby nie obciążać
+   * serwera PR Master cyklicznymi zapytaniami (pollingiem z wielu kart przeglądarki).
+   * Bieżący stan (mode, doorStatus, armedStatus, commStatus...) zawsze pochodzi na żywo z this.doorCache (RAM).
    */
-  async getDoors() {
-    if (this.doorCache.size === 0 && this.isLoggedIn) {
-      await this.getDoorsStates().catch(() => {});
+  async getDoors(forceRefresh = false) {
+    const now = Date.now();
+    let doorDefs = null;
+
+    if (!forceRefresh && this._doorDefsCache && (now - this._doorDefsCache.ts < 60000)) {
+      doorDefs = this._doorDefsCache.data;
+    } else {
+      if (this.doorCache.size === 0 && this.isLoggedIn) {
+        await this.getDoorsStates().catch(() => {});
+      }
+
+      doorDefs = await this.executeCommand('GET_ReaderNamesXML', (buf) => {
+        const start = buf.indexOf('TABLE <tables>');
+        if (start === -1) return { matched: false };
+        const end = buf.indexOf('</tables>', start);
+        if (end === -1) return { matched: false };
+
+        const xml = buf.slice(start, end + 9);
+        const rows = xml.match(/<row>[\s\S]*?<\/row>/g) || [];
+        const list = [];
+
+        rows.forEach((r, idx) => {
+          const cols = [...r.matchAll(/<col>(.*?)<\/col>/g)].map(m => fromB64(m[1]));
+          const controllerId = idx + 1;
+          list.push({
+            id: controllerId,
+            name: cols[1] || `Przejście ${controllerId}`,
+            group: cols[0] || ''
+          });
+        });
+
+        return {
+          matched: true,
+          data: list,
+          remainingBuffer: buf.slice(end + 9)
+        };
+      }, 45000);
+
+      this._doorDefsCache = { ts: now, data: doorDefs };
     }
 
-    return this.executeCommand('GET_ReaderNamesXML', (buf) => {
-      const start = buf.indexOf('TABLE <tables>');
-      if (start === -1) return { matched: false };
-      const end = buf.indexOf('</tables>', start);
-      if (end === -1) return { matched: false };
-
-      const xml = buf.slice(start, end + 9);
-      const rows = xml.match(/<row>[\s\S]*?<\/row>/g) || [];
-      const doors = [];
-
-      rows.forEach((r, idx) => {
-        const cols = [...r.matchAll(/<col>(.*?)<\/col>/g)].map(m => fromB64(m[1]));
-        const controllerId = idx + 1;
-        const name = cols[1] || `Przejście ${controllerId}`;
-        const group = cols[0] || '';
-        const cached = this.doorCache.get(name) || {};
-
-        doors.push({
-          id: controllerId,
-          name: name,
-          group: group,
-          mode: (cached.mode && cached.mode !== '-') ? cached.mode : 'Normalny',
-          doorStatus: (cached.doorStatus && cached.doorStatus !== '-') ? cached.doorStatus : '—',
-          commStatus: cached.commStatus || '',
-          armedStatus: (cached.armedStatus && cached.armedStatus !== '-') ? cached.armedStatus : '',
-          identMethod: (cached.identMethod && cached.identMethod !== '- / -') ? cached.identMethod : '',
-          alarmStatus: (cached.alarmStatus && cached.alarmStatus !== '- / -') ? cached.alarmStatus : '',
-          cprStatus: (cached.cprStatus && cached.cprStatus !== '???') ? cached.cprStatus : '',
-          lastUpdate: cached.timestamp || null
-        });
-      });
-
+    return doorDefs.map((def) => {
+      const cached = this.doorCache.get(def.name) || {};
       return {
-        matched: true,
-        data: doors,
-        remainingBuffer: buf.slice(end + 9)
+        id: def.id,
+        name: def.name,
+        group: def.group,
+        mode: (cached.mode && cached.mode !== '-') ? cached.mode : 'Normalny',
+        doorStatus: (cached.doorStatus && cached.doorStatus !== '-') ? cached.doorStatus : '—',
+        commStatus: cached.commStatus || '',
+        armedStatus: (cached.armedStatus && cached.armedStatus !== '-') ? cached.armedStatus : '',
+        identMethod: (cached.identMethod && cached.identMethod !== '- / -') ? cached.identMethod : '',
+        alarmStatus: (cached.alarmStatus && cached.alarmStatus !== '- / -') ? cached.alarmStatus : '',
+        cprStatus: (cached.cprStatus && cached.cprStatus !== '???') ? cached.cprStatus : '',
+        lastUpdate: cached.timestamp || null
       };
-    }, 45000);
+    });
   }
 
   /**

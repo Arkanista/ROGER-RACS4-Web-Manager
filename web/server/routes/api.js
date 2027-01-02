@@ -953,8 +953,9 @@ router.get('/groups', authenticateToken, requireAnyPermission(['users.view', 'do
  */
 router.get('/doors', authenticateToken, requirePermission('doors.view'), async (req, res) => {
   try {
+    const forceRefresh = req.query.refresh === '1';
     const [doors, doorSettings] = await Promise.all([
-      rogerClient.getDoors(),
+      rogerClient.getDoors(forceRefresh),
       getAllDoorSettings()
     ]);
     let backfilled = false;
@@ -1166,56 +1167,22 @@ router.get('/zones', authenticateToken, requirePermission('doors.view'), async (
 });
 
 /**
- * Zmiana trybu pracy całej strefy
+ * Zmiana trybu pracy całej strefy — tymczasowo wyłączone dla stabilności PR Master
+ * do czasu offline'owego potwierdzenia dokładnego formatu argumentu Zone_Set*.
  */
-router.post('/zones/:id/mode', authenticateToken, requirePermission('doors.mode'), async (req, res) => {
-  try {
-    const zoneId = parseInt(req.params.id, 10);
-    if (!Number.isInteger(zoneId) || zoneId <= 0) {
-      return res.status(400).json({ error: 'Nieprawidłowe ID strefy' });
-    }
-    const { mode, zoneName = '' } = req.body || {};
-    if (!VALID_DOOR_MODES.includes(mode)) {
-      return res.status(400).json({
-        error: 'Nieprawidłowy tryb. Dopuszczalne: "normal", "unlock", "conditional_unlock" lub "lock"'
-      });
-    }
-
-    const result = await rogerClient.setZoneMode(zoneId, mode);
-    const ip = cleanIp(req.ip || req.socket.remoteAddress || '');
-    await logAudit('SET_ZONE_MODE', zoneId, { zoneName: String(zoneName || '').trim(), mode, command: result.command }, req.user?.username || 'admin', ip);
-
-    res.json({ success: true, zoneId, mode });
-  } catch (err) {
-    console.error(`API /zones/${req.params.id}/mode błąd:`, err.message);
-    res.status(500).json({ error: err.message });
-  }
+router.post('/zones/:id/mode', authenticateToken, requirePermission('doors.mode'), (req, res) => {
+  return res.status(501).json({
+    error: 'Sterowanie całymi strefami (Zone_Set*) jest tymczasowo wyłączone dla bezpieczeństwa serwera PR Master. Użyj sterowania pojedynczym przejściem lub przycisków globalnych.'
+  });
 });
 
 /**
- * Uzbrojenie lub rozbrojenie całej strefy
+ * Uzbrojenie lub rozbrojenie całej strefy — tymczasowo wyłączone dla stabilności PR Master.
  */
-router.post('/zones/:id/arm', authenticateToken, requirePermission('doors.mode'), async (req, res) => {
-  try {
-    const zoneId = parseInt(req.params.id, 10);
-    if (!Number.isInteger(zoneId) || zoneId <= 0) {
-      return res.status(400).json({ error: 'Nieprawidłowe ID strefy' });
-    }
-    if (typeof req.body?.armed !== 'boolean') {
-      return res.status(400).json({ error: 'Wymagane pole boolean: "armed" (true = uzbrój, false = rozbrój).' });
-    }
-    const armed = req.body.armed;
-    const zoneName = String(req.body?.zoneName || '').trim();
-
-    const result = await rogerClient.setZoneArmed(zoneId, armed);
-    const ip = cleanIp(req.ip || req.socket.remoteAddress || '');
-    await logAudit(armed ? 'ARM_ZONE' : 'DISARM_ZONE', zoneId, { zoneName, armed, command: result.command }, req.user?.username || 'admin', ip);
-
-    res.json({ success: true, zoneId, armed });
-  } catch (err) {
-    console.error(`API /zones/${req.params.id}/arm błąd:`, err.message);
-    res.status(500).json({ error: err.message });
-  }
+router.post('/zones/:id/arm', authenticateToken, requirePermission('doors.mode'), (req, res) => {
+  return res.status(501).json({
+    error: 'Uzbrajanie/rozbrajanie stref (Zone_SwitchZoneTo*) jest tymczasowo wyłączone dla bezpieczeństwa serwera PR Master. Użyj sterowania pojedynczym przejściem.'
+  });
 });
 
 const VALID_DOOR_MODES = ['normal', 'unlock', 'conditional_unlock', 'lock'];

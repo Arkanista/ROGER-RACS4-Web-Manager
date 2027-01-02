@@ -104,7 +104,6 @@ export default function DoorsTab({ isAdmin = false, canEdit = true, permissions 
   const [globalBusy, setGlobalBusy] = useState(false);
   const [zones, setZones] = useState([]);
   const [zonesOpen, setZonesOpen] = useState(false);
-  const [zoneBusy, setZoneBusy] = useState({});
 
   const fetchZones = async (forceRefresh = false) => {
     try {
@@ -116,74 +115,9 @@ export default function DoorsTab({ isAdmin = false, canEdit = true, permissions 
     } catch (_) {}
   };
 
-  const handleZoneMode = async (zone, mode) => {
-    const label = MODE_META[mode]?.label || mode;
-    if (mode === 'unlock' || mode === 'lock') {
-      const ok = await confirm({
-        title: `Zmienić tryb strefy "${zone.name}"?`,
-        message: `Czy na pewno chcesz ustawić tryb "${label}" dla całej strefy "${zone.name}"?`,
-        confirmText: `Ustaw: ${label}`,
-        cancelText: 'Anuluj',
-        confirmType: 'danger'
-      });
-      if (!ok) return;
-    }
-
-    setZoneBusy(prev => ({ ...prev, [zone.id]: 'mode' }));
-    setError(null);
-    setSuccessMsg(null);
+  const fetchDoors = async (forceRefresh = false) => {
     try {
-      const res = await authFetch(`/api/zones/${zone.id}/mode`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode, zoneName: zone.name })
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || 'Błąd zmiany trybu strefy');
-      setSuccessMsg(`Wysłano polecenie trybu "${label}" dla strefy ${zone.name}.`);
-      setTimeout(fetchDoors, 500);
-    } catch (err) {
-      setError('Błąd zmiany trybu strefy: ' + err.message);
-    } finally {
-      setZoneBusy(prev => ({ ...prev, [zone.id]: null }));
-    }
-  };
-
-  const handleZoneArm = async (zone, armed) => {
-    if (!armed) {
-      const ok = await confirm({
-        title: `Rozbroić strefę "${zone.name}"?`,
-        message: `Rozbrojenie wyłącza nadzór alarmowy dla kontrolerów w strefie "${zone.name}". Czy kontynuować?`,
-        confirmText: 'Rozbrój strefę',
-        cancelText: 'Anuluj',
-        confirmType: 'danger'
-      });
-      if (!ok) return;
-    }
-
-    setZoneBusy(prev => ({ ...prev, [zone.id]: 'arm' }));
-    setError(null);
-    setSuccessMsg(null);
-    try {
-      const res = await authFetch(`/api/zones/${zone.id}/arm`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ armed, zoneName: zone.name })
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || 'Błąd sterowania uzbrojeniem strefy');
-      setSuccessMsg(`Wysłano polecenie ${armed ? 'uzbrojenia' : 'rozbrojenia'} strefy ${zone.name}.`);
-      setTimeout(fetchDoors, 500);
-    } catch (err) {
-      setError('Błąd sterowania uzbrojeniem strefy: ' + err.message);
-    } finally {
-      setZoneBusy(prev => ({ ...prev, [zone.id]: null }));
-    }
-  };
-
-  const fetchDoors = async () => {
-    try {
-      const res = await authFetch('/api/doors');
+      const res = await authFetch(forceRefresh ? '/api/doors?refresh=1' : '/api/doors');
       if (!res.ok) throw new Error('Błąd pobierania stanu drzwi');
       const data = await res.json();
       setDoors(data);
@@ -591,9 +525,9 @@ export default function DoorsTab({ isAdmin = false, canEdit = true, permissions 
               <button
                 type="button"
                 className="action-panel-btn"
-                onClick={fetchDoors}
+                onClick={() => { fetchDoors(true); fetchZones(true); }}
                 disabled={loading}
-                title="Odśwież stan przejść"
+                title="Odśwież stan przejść i topologię stref"
               >
                 <RefreshIcon size={14} className={loading ? 'spin' : ''} />
                 <span>Odśwież</span>
@@ -739,7 +673,7 @@ export default function DoorsTab({ isAdmin = false, canEdit = true, permissions 
           >
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
               <ShieldIcon size={14} color="#38bdf8" />
-              Sterowanie strefami ({zones.filter(z => Array.isArray(z.readers) && z.readers.length > 0).length})
+              Topologia stref — tylko odczyt ({zones.filter(z => Array.isArray(z.readers) && z.readers.length > 0).length})
             </span>
             <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>
               {zonesOpen ? 'Zwiń' : 'Rozwiń'}
@@ -747,15 +681,16 @@ export default function DoorsTab({ isAdmin = false, canEdit = true, permissions 
           </button>
 
           {zonesOpen && (
-            <div style={{
-              padding: '0 0.9rem 0.85rem',
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))',
-              gap: '0.6rem'
-            }}>
-              {zones.filter(z => Array.isArray(z.readers) && z.readers.length > 0).map(z => {
-                const isBusy = Boolean(zoneBusy[z.id]);
-                return (
+            <div style={{ padding: '0 0.9rem 0.85rem' }}>
+              <div style={{ fontSize: '0.74rem', color: 'var(--text-dim)', marginBottom: '0.55rem' }}>
+                Sterowanie całymi strefami (Zone_Set*) jest tymczasowo wyłączone dla stabilności serwera PR Master. Używaj przycisków na poszczególnych kartach przejść lub akcji globalnych.
+              </div>
+              <div style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+                gap: '0.6rem'
+              }}>
+                {zones.filter(z => Array.isArray(z.readers) && z.readers.length > 0).map(z => (
                   <div
                     key={z.id}
                     style={{
@@ -770,22 +705,12 @@ export default function DoorsTab({ isAdmin = false, canEdit = true, permissions 
                       <strong style={{ color: '#e2e8f0' }}>{z.name}</strong>
                       <span style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>Strefa #{z.id}</span>
                     </div>
-                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginBottom: '0.5rem' }}>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
                       Czytniki: {z.readers.join(', ')}
                     </div>
-                    {canChangeMode && (
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem' }}>
-                        <button type="button" className="btn btn-secondary btn-sm" style={{ fontSize: '0.72rem', padding: '0.22rem 0.45rem' }} disabled={isBusy} onClick={() => handleZoneMode(z, 'normal')}>Normalny</button>
-                        <button type="button" className="btn btn-secondary btn-sm" style={{ fontSize: '0.72rem', padding: '0.22rem 0.45rem', color: '#fbbf24' }} disabled={isBusy} onClick={() => handleZoneMode(z, 'unlock')}>Odblokuj</button>
-                        <button type="button" className="btn btn-secondary btn-sm" style={{ fontSize: '0.72rem', padding: '0.22rem 0.45rem', color: '#38bdf8' }} disabled={isBusy} onClick={() => handleZoneMode(z, 'conditional_unlock')}>War. Odblok.</button>
-                        <button type="button" className="btn btn-secondary btn-sm" style={{ fontSize: '0.72rem', padding: '0.22rem 0.45rem', color: '#f87171' }} disabled={isBusy} onClick={() => handleZoneMode(z, 'lock')}>Zablokuj</button>
-                        <button type="button" className="btn btn-secondary btn-sm" style={{ fontSize: '0.72rem', padding: '0.22rem 0.45rem', color: '#34d399' }} disabled={isBusy} onClick={() => handleZoneArm(z, true)}>Uzbrój</button>
-                        <button type="button" className="btn btn-secondary btn-sm" style={{ fontSize: '0.72rem', padding: '0.22rem 0.45rem', color: '#fbbf24' }} disabled={isBusy} onClick={() => handleZoneArm(z, false)}>Rozbrój</button>
-                      </div>
-                    )}
                   </div>
-                );
-              })}
+                ))}
+              </div>
             </div>
           )}
         </div>
