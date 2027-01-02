@@ -90,18 +90,18 @@ export default function App() {
     canViewAudit ? 'audit' : null
   ].filter(Boolean);
 
+  // Pamiętanie aktywnej zakładki przy odświeżeniu strony
+  const [activeTab, setActiveTab] = useState(() => {
+    const saved = localStorage.getItem('roger_active_tab');
+    return ['users', 'doors', 'live', 'audit'].includes(saved) ? saved : 'users';
+  });
+
   useEffect(() => {
     if (!currentUser) return;
     if (availableTabs.length > 0 && !availableTabs.includes(activeTab)) {
       setActiveTab(availableTabs[0]);
     }
   }, [currentUser, activeTab, canViewUsers, canViewDoors, canViewEvents, canViewAudit]);
-
-  // Pamiętanie aktywnej zakładki przy odświeżeniu strony
-  const [activeTab, setActiveTab] = useState(() => {
-    const saved = localStorage.getItem('roger_active_tab');
-    return ['users', 'doors', 'live', 'audit'].includes(saved) ? saved : 'users';
-  });
 
   useEffect(() => {
     if (activeTab) {
