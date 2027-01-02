@@ -475,9 +475,8 @@ export class RogerClient extends EventEmitter {
           tlsProtocol: this.tlsProtocol
         });
         this._processQueue();
-        setTimeout(() => {
-          this.getDoorsStates().catch(e => console.warn('[ROGER CLIENT] Inicjalne pobranie stanów drzwi w tle:', e.message));
-        }, 500);
+        // Uwaga stabilnościowa: nie wywołujemy tu GET_DoorsStatesXML — PR Master sam wysyła
+        // asynchroniczne ramki DOOR_STATE_EVENT zaraz po LOGIN_OK.
         setTimeout(() => {
           this.getUsers().catch(e => console.warn('[ROGER CLIENT] Inicjalne pobranie użytkowników/kart w tle:', e.message));
         }, 1500);
@@ -1660,21 +1659,18 @@ export class RogerClient extends EventEmitter {
 
   /**
    * Pobranie listy czytników / drzwi skonfigurowanych w systemie.
-   * Lista nazw i ID z GET_ReaderNamesXML jest buforowana przez 60 s, aby nie obciążać
-   * serwera PR Master cyklicznymi zapytaniami (pollingiem z wielu kart przeglądarki).
+   * Lista nazw i ID z GET_ReaderNamesXML jest buforowana przez 24h (do ręcznego odświeżenia),
+   * aby nie obciążać starego Delphi IdTCPServer w PR Master cyklicznymi zapytaniami w tle.
    * Bieżący stan (mode, doorStatus, armedStatus, commStatus...) zawsze pochodzi na żywo z this.doorCache (RAM).
    */
   async getDoors(forceRefresh = false) {
+    const TOPOLOGY_TTL_MS = 24 * 60 * 60 * 1000;
     const now = Date.now();
     let doorDefs = null;
 
-    if (!forceRefresh && this._doorDefsCache && (now - this._doorDefsCache.ts < 60000)) {
+    if (!forceRefresh && this._doorDefsCache && (now - this._doorDefsCache.ts < TOPOLOGY_TTL_MS)) {
       doorDefs = this._doorDefsCache.data;
     } else {
-      if (this.doorCache.size === 0 && this.isLoggedIn) {
-        await this.getDoorsStates().catch(() => {});
-      }
-
       doorDefs = await this.executeCommand('GET_ReaderNamesXML', (buf) => {
         const start = buf.indexOf('TABLE <tables>');
         if (start === -1) return { matched: false };
@@ -1786,14 +1782,31 @@ export class RogerClient extends EventEmitter {
   }
 
   /**
-   * Pobranie mapy dostępu (GET_AccessMapXML) z 60-sekundowym cache.
+   * Pobranie listy grup dostępu (GET_UserXML -1) z 24-godzinnym cache,
+   * aby odświeżanie strony w przeglądarce nie wysyłało zbędnych zapytań XML do PR Master.
+   */
+  async getGroups(forceRefresh = false) {
+    const TOPOLOGY_TTL_MS = 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    if (!forceRefresh && this._groupsCache && (now - this._groupsCache.ts < TOPOLOGY_TTL_MS)) {
+      return this._groupsCache.data;
+    }
+    const tpl = await this.getUser(-1);
+    const groups = tpl.availableGroups || [];
+    this._groupsCache = { ts: now, data: groups };
+    return groups;
+  }
+
+  /**
+   * Pobranie mapy dostępu (GET_AccessMapXML) z 24-godzinnym cache.
    * Format XML z PR Master:
    *   Row 0 (nagłówek): ["", zone1, zone2, ...]
    *   Row 1..N:         [groupName, scheduleZone1, scheduleZone2, ...] (pusty ciąg = brak dostępu)
    */
   async getAccessMap(forceRefresh = false) {
+    const TOPOLOGY_TTL_MS = 24 * 60 * 60 * 1000;
     const now = Date.now();
-    if (!forceRefresh && this._accessMapCache && (now - this._accessMapCache.ts < 60000)) {
+    if (!forceRefresh && this._accessMapCache && (now - this._accessMapCache.ts < TOPOLOGY_TTL_MS)) {
       return this._accessMapCache.data;
     }
 
@@ -1847,14 +1860,15 @@ export class RogerClient extends EventEmitter {
   }
 
   /**
-   * Pobranie topologii stref wraz z przypisanymi czytnikami (GET_ZonesWithReadersXML) z 60-sekundowym cache.
+   * Pobranie topologii stref wraz z przypisanymi czytnikami (GET_ZonesWithReadersXML) z 24-godzinnym cache.
    * Format XML z PR Master:
    *   <row><col>{zoneNameB64}</col><table/></row>
    *   <row><col>{zoneNameB64}</col><table><row><col>{readerNameB64}</col></row>...</table></row>
    */
   async getZonesWithReaders(forceRefresh = false) {
+    const TOPOLOGY_TTL_MS = 24 * 60 * 60 * 1000;
     const now = Date.now();
-    if (!forceRefresh && this._zonesCache && (now - this._zonesCache.ts < 60000)) {
+    if (!forceRefresh && this._zonesCache && (now - this._zonesCache.ts < TOPOLOGY_TTL_MS)) {
       return this._zonesCache.data;
     }
 

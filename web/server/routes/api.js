@@ -935,13 +935,13 @@ router.delete('/users/:id', authenticateToken, requirePermission('users.delete')
 });
 
 /**
- * Pobranie listy grup dostępu
+ * Pobranie listy grup dostępu (buforowane 24h w rogerClient.getGroups)
  */
 router.get('/groups', authenticateToken, requireAnyPermission(['users.view', 'doors.view']), async (req, res) => {
   try {
-    // Pobieramy grupy z szablonu użytkownika -1
-    const tpl = await rogerClient.getUser(-1);
-    res.json(tpl.availableGroups || []);
+    const force = req.query.refresh === '1';
+    const groups = await rogerClient.getGroups(force);
+    res.json(groups);
   } catch (err) {
     console.error('API /groups błąd:', err.message);
     res.status(500).json({ error: err.message });
