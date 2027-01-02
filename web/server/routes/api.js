@@ -1018,7 +1018,7 @@ router.put('/doors/:id/settings', authenticateToken, requireRole(['ADMIN']), asy
 });
 
 /**
- * Impulsowe otwarcie drzwi (zwolnienie rygla na kilka sekund)
+ * Natywne impulsowe otwarcie drzwi (Controller_OpenDoor — czas otwarcia kontroluje kontroler RACS 4)
  */
 router.post('/doors/:id/pulse', authenticateToken, requirePermission('doors.pulse'), async (req, res) => {
   try {
@@ -1026,15 +1026,113 @@ router.post('/doors/:id/pulse', authenticateToken, requirePermission('doors.puls
     if (!Number.isInteger(doorId) || doorId <= 0) {
       return res.status(400).json({ error: 'Nieprawidłowe ID drzwi' });
     }
-    const duration = Math.min(Math.max(parseInt(req.body?.duration, 10) || 3500, 500), 30000);
 
-    await rogerClient.pulseDoor(doorId, duration);
+    const result = await rogerClient.pulseDoor(doorId);
     const ip = cleanIp(req.ip || req.socket.remoteAddress || '');
-    await logAudit('PULSE_DOOR', doorId, { durationMs: duration }, req.user?.username || 'admin', ip);
+    await logAudit('PULSE_DOOR', doorId, { command: result.command }, req.user?.username || 'admin', ip);
 
-    res.json({ success: true, message: `Wysłano impuls otwarcia dla drzwi #${doorId}` });
+    res.json({ success: true, message: `Wysłano impuls otwarcia (Controller_OpenDoor) dla drzwi #${doorId}` });
   } catch (err) {
     console.error(`API /doors/${req.params.id}/pulse błąd:`, err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * Uzbrojenie lub rozbrojenie pojedynczego kontrolera drzwi (SwitchToOFF / SwitchToON)
+ */
+router.post('/doors/:id/arm', authenticateToken, requirePermission('doors.mode'), async (req, res) => {
+  try {
+    const doorId = parseInt(req.params.id, 10);
+    if (!Number.isInteger(doorId) || doorId <= 0) {
+      return res.status(400).json({ error: 'Nieprawidłowe ID drzwi' });
+    }
+    if (typeof req.body?.armed !== 'boolean') {
+      return res.status(400).json({ error: 'Wymagane pole boolean: "armed" (true = uzbrój, false = rozbrój).' });
+    }
+    const armed = req.body.armed;
+
+    const result = await rogerClient.setDoorArmed(doorId, armed);
+    const ip = cleanIp(req.ip || req.socket.remoteAddress || '');
+    await logAudit(armed ? 'ARM_DOOR' : 'DISARM_DOOR', doorId, { armed, command: result.command }, req.user?.username || 'admin', ip);
+
+    res.json({ success: true, doorId, armed });
+  } catch (err) {
+    console.error(`API /doors/${req.params.id}/arm błąd:`, err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * Globalne uzbrojenie lub rozbrojenie wszystkich kontrolerów w obiekcie
+ */
+router.post('/doors/entire-arm', authenticateToken, requirePermission('doors.entire_mode'), async (req, res) => {
+  try {
+    if (typeof req.body?.armed !== 'boolean') {
+      return res.status(400).json({ error: 'Wymagane pole boolean: "armed" (true = uzbrój, false = rozbrój).' });
+    }
+    const armed = req.body.armed;
+
+    const result = await rogerClient.setEntireDoorsArmed(armed);
+    const ip = cleanIp(req.ip || req.socket.remoteAddress || '');
+    await logAudit(armed ? 'ARM_ALL_DOORS' : 'DISARM_ALL_DOORS', 'ALL', { armed, command: result.command }, req.user?.username || 'admin', ip);
+
+    res.json({ success: true, armed });
+  } catch (err) {
+    console.error('API /doors/entire-arm błąd:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * Kasowanie alarmu pojedynczego kontrolera drzwi
+ */
+router.post('/doors/:id/cancel-alarm', authenticateToken, requirePermission('doors.mode'), async (req, res) => {
+  try {
+    const doorId = parseInt(req.params.id, 10);
+    if (!Number.isInteger(doorId) || doorId <= 0) {
+      return res.status(400).json({ error: 'Nieprawidłowe ID drzwi' });
+    }
+
+    const result = await rogerClient.cancelDoorAlarm(doorId);
+    const ip = cleanIp(req.ip || req.socket.remoteAddress || '');
+    await logAudit('CANCEL_DOOR_ALARM', doorId, { command: result.command }, req.user?.username || 'admin', ip);
+
+    res.json({ success: true, doorId, message: `Wysłano komendę kasowania alarmu dla drzwi #${doorId}` });
+  } catch (err) {
+    console.error(`API /doors/${req.params.id}/cancel-alarm błąd:`, err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * Kasowanie wszystkich aktywnych alarmów w systemie
+ */
+router.post('/doors/cancel-all-alarms', authenticateToken, requirePermission('doors.entire_mode'), async (req, res) => {
+  try {
+    const result = await rogerClient.cancelAllAlarms();
+    const ip = cleanIp(req.ip || req.socket.remoteAddress || '');
+    await logAudit('CANCEL_ALL_ALARMS', 'ALL', { command: result.command }, req.user?.username || 'admin', ip);
+
+    res.json({ success: true, message: 'Wysłano komendę skasowania wszystkich alarmów.' });
+  } catch (err) {
+    console.error('API /doors/cancel-all-alarms błąd:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * Zdalna synchronizacja zegarów kontrolerów z serwerem PR Master (tylko ADMIN)
+ */
+router.post('/system/sync-clocks', authenticateToken, requireRole(['ADMIN']), async (req, res) => {
+  try {
+    const result = await rogerClient.syncSystemClocks();
+    const ip = cleanIp(req.ip || req.socket.remoteAddress || '');
+    await logAudit('SYNC_SYSTEM_CLOCKS', 'ALL', { command: result.command }, req.user?.username || 'admin', ip);
+
+    res.json({ success: true, message: 'Wysłano polecenie synchronizacji zegarów kontrolerów z PR Master.' });
+  } catch (err) {
+    console.error('API /system/sync-clocks błąd:', err.message);
     res.status(500).json({ error: err.message });
   }
 });

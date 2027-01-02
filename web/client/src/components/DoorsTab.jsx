@@ -12,7 +12,8 @@ import {
   RefreshIcon,
   ClockIcon,
   ShieldIcon,
-  GearIcon
+  GearIcon,
+  WarningIcon
 } from './Icons.jsx';
 
 const MODE_META = {
@@ -97,8 +98,10 @@ export default function DoorsTab({ isAdmin = false, canEdit = true, permissions 
   const [testingAll, setTestingAll] = useState(false);
   const [testSummary, setTestSummary] = useState(null);
   const [error, setError] = useState(null);
+  const [successMsg, setSuccessMsg] = useState(null);
   const [openSettingsId, setOpenSettingsId] = useState(null);
   const [savingSettings, setSavingSettings] = useState({});
+  const [globalBusy, setGlobalBusy] = useState(false);
 
   const fetchDoors = async () => {
     try {
@@ -119,24 +122,138 @@ export default function DoorsTab({ isAdmin = false, canEdit = true, permissions 
     return () => clearInterval(interval);
   }, []);
 
-  // Otwarcie impulsowe rygla
+  // Natywne impulsowe otwarcie drzwi (Controller_OpenDoor)
   const handlePulse = async (door) => {
     setActionInProgress(prev => ({ ...prev, [door.id]: 'pulse' }));
+    setError(null);
+    setSuccessMsg(null);
     try {
       const res = await authFetch(`/api/doors/${door.id}/pulse`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ duration: 3500 })
+        headers: { 'Content-Type': 'application/json' }
       });
-      if (!res.ok) throw new Error('Błąd wysyłania komendy');
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || 'Błąd wysyłania komendy');
+      }
       setTimeout(fetchDoors, 400);
     } catch (err) {
-      setError('Błąd otwarcia rygla: ' + err.message);
+      setError('Błąd otwarcia drzwi: ' + err.message);
     } finally {
       setTimeout(() => {
         setActionInProgress(prev => ({ ...prev, [door.id]: null }));
         fetchDoors();
-      }, 3500);
+      }, 1500);
+    }
+  };
+
+  // Uzbrojenie lub rozbrojenie pojedynczego kontrolera
+  const handleToggleArm = async (door, targetArmed) => {
+    if (!targetArmed) {
+      const ok = await confirm({
+        title: `Rozbroić kontroler "${door.name}"?`,
+        message: 'Rozbrojenie wyłącza nadzór alarmowy tego kontrolera (zdarzenie [006]). Czy na pewno chcesz kontynuować?',
+        confirmText: 'Rozbrój kontroler',
+        cancelText: 'Anuluj',
+        confirmType: 'danger'
+      });
+      if (!ok) return;
+    }
+
+    setActionInProgress(prev => ({ ...prev, [door.id]: 'arm' }));
+    setError(null);
+    setSuccessMsg(null);
+    setDoors(prevDoors => prevDoors.map(d => (
+      d.id === door.id ? { ...d, armedStatus: targetArmed ? 'Uzbrojony' : 'Rozbrojony' } : d
+    )));
+
+    try {
+      const res = await authFetch(`/api/doors/${door.id}/arm`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ armed: targetArmed })
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || 'Błąd zmiany stanu uzbrojenia');
+      }
+      setTimeout(fetchDoors, 500);
+    } catch (err) {
+      setError('Błąd zmiany stanu uzbrojenia: ' + err.message);
+      fetchDoors();
+    } finally {
+      setActionInProgress(prev => ({ ...prev, [door.id]: null }));
+    }
+  };
+
+  // Kasowanie alarmu pojedynczego kontrolera
+  const handleCancelAlarm = async (door) => {
+    setActionInProgress(prev => ({ ...prev, [door.id]: 'alarm' }));
+    setError(null);
+    setSuccessMsg(null);
+    try {
+      const res = await authFetch(`/api/doors/${door.id}/cancel-alarm`, { method: 'POST' });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || 'Błąd kasowania alarmu');
+      setSuccessMsg(`Wysłano komendę kasowania alarmu dla: ${door.name}.`);
+      setTimeout(fetchDoors, 500);
+    } catch (err) {
+      setError('Błąd kasowania alarmu: ' + err.message);
+    } finally {
+      setActionInProgress(prev => ({ ...prev, [door.id]: null }));
+    }
+  };
+
+  // Kasowanie wszystkich aktywnych alarmów w systemie
+  const handleCancelAllAlarms = async () => {
+    const ok = await confirm({
+      title: 'Skasować wszystkie alarmy?',
+      message: 'Czy na pewno chcesz wysłać polecenie skasowania wszystkich aktywnych alarmów w systemie PR Master?',
+      confirmText: 'Kasuj wszystkie alarmy',
+      cancelText: 'Anuluj',
+      confirmType: 'warning'
+    });
+    if (!ok) return;
+
+    setGlobalBusy(true);
+    setError(null);
+    setSuccessMsg(null);
+    try {
+      const res = await authFetch('/api/doors/cancel-all-alarms', { method: 'POST' });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || 'Błąd kasowania alarmów');
+      setSuccessMsg(body.message || 'Wysłano komendę skasowania wszystkich alarmów.');
+      setTimeout(fetchDoors, 500);
+    } catch (err) {
+      setError('Błąd kasowania alarmów: ' + err.message);
+    } finally {
+      setGlobalBusy(false);
+    }
+  };
+
+  // Synchronizacja zegarów wszystkich kontrolerów z PR Master (tylko ADMIN)
+  const handleSyncClocks = async () => {
+    const ok = await confirm({
+      title: 'Zsynchronizować zegary kontrolerów?',
+      message: 'Czas wszystkich kontrolerów RACS 4 zostanie zsynchronizowany z aktualnym czasem serwera PR Master.',
+      confirmText: 'Synchronizuj zegary',
+      cancelText: 'Anuluj',
+      confirmType: 'info'
+    });
+    if (!ok) return;
+
+    setGlobalBusy(true);
+    setError(null);
+    setSuccessMsg(null);
+    try {
+      const res = await authFetch('/api/system/sync-clocks', { method: 'POST' });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || 'Błąd synchronizacji zegarów');
+      setSuccessMsg(body.message || 'Zegary kontrolerów zostały zsynchronizowane.');
+    } catch (err) {
+      setError('Błąd synchronizacji zegarów: ' + err.message);
+    } finally {
+      setGlobalBusy(false);
     }
   };
 
@@ -314,6 +431,7 @@ export default function DoorsTab({ isAdmin = false, canEdit = true, permissions 
       { key: 'group', label: 'Strefa / Grupa' },
       { key: 'mode', label: 'Bieżący Tryb' },
       { key: 'doorStatus', label: 'Stan Czujnika' },
+      { key: 'armedStatus', label: 'Uzbrojenie' },
       { key: 'commStatus', label: 'Status Łączności' },
       { key: 'lastTest', label: 'Ostatnia Diagnostyka RS485' }
     ];
@@ -328,7 +446,8 @@ export default function DoorsTab({ isAdmin = false, canEdit = true, permissions 
         group: d.group || '—',
         mode: MODE_META[modeKey].label,
         doorStatus: sensor.inverted ? `${sensor.text} (odwr.)` : sensor.text,
-        commStatus: test ? (test.success ? `OK (${test.responseTimeMs} ms)` : 'BŁĄD KOMUNIKACJI') : (d.commStatus || 'OK'),
+        armedStatus: d.armedStatus || '—',
+        commStatus: test ? (test.success ? `OK (${test.responseTimeMs} ms)` : 'BŁĄD KOMUNIKACJI') : (d.commStatus || '—'),
         lastTest: test ? `${new Date(test.timestamp).toLocaleTimeString()} - ${test.message || 'OK'}` : 'Brak testu w tej sesji'
       };
     });
@@ -403,36 +522,67 @@ export default function DoorsTab({ isAdmin = false, canEdit = true, permissions 
             </div>
 
             {/* Panel 2: Globalne sterowanie trybem drzwi */}
-            {canChangeEntireMode && (
+            {(canChangeEntireMode || isAdmin) && (
               <div className="action-panel-group">
-                <button
-                  type="button"
-                  className="action-panel-btn"
-                  onClick={() => handleEntireMode('normal')}
-                  title="Przywróć wszystkie drzwi do normalnej kontroli dostępu"
-                >
-                  <ShieldIcon size={14} />
-                  <span>Wszystkie: Normalny</span>
-                </button>
-                <button
-                  type="button"
-                  className="action-panel-btn"
-                  onClick={() => handleEntireMode('unlock')}
-                  title="Natychmiastowe odblokowanie wszystkich przejść"
-                  style={{ color: '#fbbf24' }}
-                >
-                  <UnlockIcon size={14} />
-                  <span>Wszystkie: Odblokuj</span>
-                </button>
-                <button
-                  type="button"
-                  className="action-panel-btn danger"
-                  onClick={() => handleEntireMode('lock')}
-                  title="Natychmiastowa blokada wszystkich przejść (ignoruje ważne karty)"
-                >
-                  <LockIcon size={14} />
-                  <span>Wszystkie: Zablokuj</span>
-                </button>
+                {canChangeEntireMode && (
+                  <>
+                    <button
+                      type="button"
+                      className="action-panel-btn"
+                      onClick={() => handleEntireMode('normal')}
+                      disabled={globalBusy}
+                      title="Przywróć wszystkie drzwi do normalnej kontroli dostępu"
+                    >
+                      <ShieldIcon size={14} />
+                      <span>Wszystkie: Normalny</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="action-panel-btn"
+                      onClick={() => handleEntireMode('unlock')}
+                      disabled={globalBusy}
+                      title="Natychmiastowe odblokowanie wszystkich przejść"
+                      style={{ color: '#fbbf24' }}
+                    >
+                      <UnlockIcon size={14} />
+                      <span>Wszystkie: Odblokuj</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="action-panel-btn danger"
+                      onClick={() => handleEntireMode('lock')}
+                      disabled={globalBusy}
+                      title="Natychmiastowa blokada wszystkich przejść (ignoruje ważne karty)"
+                    >
+                      <LockIcon size={14} />
+                      <span>Wszystkie: Zablokuj</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="action-panel-btn"
+                      onClick={handleCancelAllAlarms}
+                      disabled={globalBusy}
+                      title="Skasuj wszystkie aktywne alarmy w systemie"
+                      style={{ color: '#f87171' }}
+                    >
+                      <WarningIcon size={14} />
+                      <span>Kasuj alarmy</span>
+                    </button>
+                  </>
+                )}
+                {isAdmin && (
+                  <button
+                    type="button"
+                    className="action-panel-btn"
+                    onClick={handleSyncClocks}
+                    disabled={globalBusy}
+                    title="Zsynchronizuj zegary wszystkich kontrolerów z czasem serwera PR Master (tylko Administrator)"
+                    style={{ color: '#38bdf8' }}
+                  >
+                    <ClockIcon size={14} />
+                    <span>Synchronizuj zegary</span>
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -466,6 +616,22 @@ export default function DoorsTab({ isAdmin = false, canEdit = true, permissions 
       )}
 
       {error && <div className="alert-box error">{error}</div>}
+      {successMsg && (
+        <div
+          className="alert-box success"
+          style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem' }}
+        >
+          <span>{successMsg}</span>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setSuccessMsg(null)}
+            style={{ padding: '0.2rem 0.5rem', fontSize: '0.75rem' }}
+          >
+            Zamknij
+          </button>
+        </div>
+      )}
 
       <div className="doors-grid">
         {doors.map(d => {
@@ -607,10 +773,34 @@ export default function DoorsTab({ isAdmin = false, canEdit = true, permissions 
                   </div>
                 )}
 
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.3rem' }}>
                   <span style={{ color: 'var(--text-dim)' }}>Bieżący tryb:</span>
                   <span style={{ fontWeight: 600, color: meta.textColor }}>
                     {d.mode || meta.label}
+                  </span>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.3rem' }}>
+                  <span style={{ color: 'var(--text-dim)' }}>Stan uzbrojenia:</span>
+                  <span style={{
+                    fontWeight: 600,
+                    color: /rozbrojon/i.test(d.armedStatus || '')
+                      ? '#fbbf24'
+                      : (/uzbrojon/i.test(d.armedStatus || '') ? '#34d399' : 'var(--text-muted)')
+                  }}>
+                    {d.armedStatus || '—'}
+                  </span>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span style={{ color: 'var(--text-dim)' }}>Łączność:</span>
+                  <span style={{
+                    fontWeight: 600,
+                    color: /^ok$/i.test(d.commStatus || '')
+                      ? '#34d399'
+                      : (d.commStatus ? '#f87171' : 'var(--text-muted)')
+                  }}>
+                    {d.commStatus || '—'}
                   </span>
                 </div>
 
@@ -650,19 +840,72 @@ export default function DoorsTab({ isAdmin = false, canEdit = true, permissions 
                 </div>
               </div>
 
-              {/* Impulsowe otwarcie rygla */}
+              {/* Natywne impulsowe otwarcie drzwi (Controller_OpenDoor) */}
               <div style={{ marginTop: '0.75rem' }}>
                 <button
                   className="btn btn-pulse"
                   style={{ width: '100%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem' }}
                   onClick={() => handlePulse(d)}
                   disabled={!canPulse || isPulsing || isChangingMode || isTestingThis}
-                  title={!canPulse ? 'Brak uprawnienia do otwierania impulsowego' : undefined}
+                  title={!canPulse ? 'Brak uprawnienia do otwierania impulsowego' : 'Natywne zwolnienie zamka (Controller_OpenDoor — bez rozbrajania kontrolera)'}
                 >
                   <PulseIcon size={14} />
-                  {isPulsing ? 'Zamek zwolniony (3.5s)...' : 'Otwórz na chwilę (3.5s)'}
+                  {isPulsing ? 'Wysyłanie impulsu...' : 'Otwórz drzwi (impuls)'}
                 </button>
               </div>
+
+              {/* Uzbrajanie / rozbrajanie i kasowanie alarmu */}
+              {canChangeMode && (() => {
+                const isDisarmed = /rozbrojon/i.test(d.armedStatus || '');
+                const hasAlarm = /alarm/i.test(d.alarmStatus || '');
+                const isArming = actionInProgress[d.id] === 'arm';
+                const isCancelingAlarm = actionInProgress[d.id] === 'alarm';
+                return (
+                  <div style={{ marginTop: '0.45rem', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.4rem' }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '0.3rem',
+                        fontSize: '0.78rem',
+                        padding: '0.35rem 0.45rem',
+                        color: isDisarmed ? '#34d399' : '#fbbf24',
+                        borderColor: isDisarmed ? 'rgba(16, 185, 129, 0.35)' : undefined
+                      }}
+                      onClick={() => handleToggleArm(d, isDisarmed)}
+                      disabled={isArming || isChangingMode || isTestingThis}
+                      title={isDisarmed ? 'Uzbrój kontroler (Controller_SwitchToOFF)' : 'Rozbrój kontroler (Controller_SwitchToON)'}
+                    >
+                      <ShieldIcon size={13} />
+                      {isArming ? 'Wysyłanie...' : (isDisarmed ? 'Uzbrój' : 'Rozbrój')}
+                    </button>
+
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${hasAlarm ? 'btn-danger' : 'btn-secondary'}`}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '0.3rem',
+                        fontSize: '0.78rem',
+                        padding: '0.35rem 0.45rem',
+                        color: hasAlarm ? '#ffffff' : '#f87171',
+                        borderColor: hasAlarm ? '#ef4444' : 'rgba(239, 68, 68, 0.3)'
+                      }}
+                      onClick={() => handleCancelAlarm(d)}
+                      disabled={isCancelingAlarm || isChangingMode || isTestingThis}
+                      title="Skasuj aktywny alarm kontrolera (Controller_CancelControllerAlarm)"
+                    >
+                      <WarningIcon size={13} />
+                      {isCancelingAlarm ? 'Kasowanie...' : 'Kasuj alarm'}
+                    </button>
+                  </div>
+                );
+              })()}
 
               {/* Test komunikacji z zamkiem */}
               <div style={{ marginTop: '0.45rem' }}>

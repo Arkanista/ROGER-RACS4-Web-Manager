@@ -162,6 +162,17 @@ export default function AuditTab({ permissions = null }) {
         return <DoorIcon size={14} color="#60a5fa" />;
       case 'UPDATE_DOOR_SETTINGS':
         return <GearIcon size={14} color="#38bdf8" />;
+      case 'ARM_DOOR':
+      case 'ARM_ALL_DOORS':
+        return <ShieldIcon size={14} color="#34d399" />;
+      case 'DISARM_DOOR':
+      case 'DISARM_ALL_DOORS':
+        return <ShieldIcon size={14} color="#fbbf24" />;
+      case 'CANCEL_DOOR_ALARM':
+      case 'CANCEL_ALL_ALARMS':
+        return <WarningIcon size={14} color="#f87171" />;
+      case 'SYNC_SYSTEM_CLOCKS':
+        return <ActivityIcon size={14} color="#38bdf8" />;
       case 'TEST_DOOR_COMMUNICATION':
       case 'TEST_ALL_DOORS_COMMUNICATION':
         return <ActivityIcon size={14} color="#a78bfa" />;
@@ -231,6 +242,33 @@ export default function AuditTab({ permissions = null }) {
         return (
           <span className="badge badge-info" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap' }}>
             <GearIcon size={12} /> Czujnik Drzwi
+          </span>
+        );
+      case 'ARM_DOOR':
+      case 'ARM_ALL_DOORS':
+        return (
+          <span className="badge badge-success" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap' }}>
+            <ShieldIcon size={12} /> Uzbrojenie
+          </span>
+        );
+      case 'DISARM_DOOR':
+      case 'DISARM_ALL_DOORS':
+        return (
+          <span className="badge badge-warning" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap' }}>
+            <ShieldIcon size={12} /> Rozbrojenie
+          </span>
+        );
+      case 'CANCEL_DOOR_ALARM':
+      case 'CANCEL_ALL_ALARMS':
+        return (
+          <span className="badge badge-danger" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap' }}>
+            <WarningIcon size={12} /> Kasowanie Alarmu
+          </span>
+        );
+      case 'SYNC_SYSTEM_CLOCKS':
+        return (
+          <span className="badge badge-info" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap' }}>
+            <ActivityIcon size={12} /> Zegary Systemu
           </span>
         );
       case 'TEST_DOOR_COMMUNICATION':
@@ -324,7 +362,21 @@ export default function AuditTab({ permissions = null }) {
       case 'DELETE_USER':
         return `Usunięto użytkownika #${target_id}`;
       case 'PULSE_DOOR':
-        return `Impuls otwarcia dla: ${log.doorName || `Przejście #${target_id}`}`;
+        return `Impuls otwarcia (Controller_OpenDoor) dla: ${log.doorName || `Przejście #${target_id}`}`;
+      case 'ARM_DOOR':
+        return `Uzbrojono kontroler: ${log.doorName || `Przejście #${target_id}`}`;
+      case 'DISARM_DOOR':
+        return `Rozbrojono kontroler: ${log.doorName || `Przejście #${target_id}`}`;
+      case 'ARM_ALL_DOORS':
+        return 'Uzbrojono wszystkie kontrolery w obiekcie';
+      case 'DISARM_ALL_DOORS':
+        return 'Rozbrojono wszystkie kontrolery w obiekcie';
+      case 'CANCEL_DOOR_ALARM':
+        return `Skasowano alarm kontrolera: ${log.doorName || `Przejście #${target_id}`}`;
+      case 'CANCEL_ALL_ALARMS':
+        return 'Skasowano wszystkie aktywne alarmy w systemie';
+      case 'SYNC_SYSTEM_CLOCKS':
+        return 'Wysłano polecenie synchronizacji zegarów kontrolerów z PR Master';
       case 'SET_DOOR_MODE': {
         const modeLabel = AUDIT_DOOR_MODE_LABELS[details.mode] || details.mode || 'Normalny';
         return `Ustawiono tryb "${modeLabel}" dla: ${log.doorName || `Przejście #${target_id}`}`;

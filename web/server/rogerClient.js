@@ -476,6 +476,9 @@ export class RogerClient extends EventEmitter {
         });
         this._processQueue();
         setTimeout(() => {
+          this.getDoorsStates().catch(e => console.warn('[ROGER CLIENT] Inicjalne pobranie stanów drzwi w tle:', e.message));
+        }, 500);
+        setTimeout(() => {
           this.getUsers().catch(e => console.warn('[ROGER CLIENT] Inicjalne pobranie użytkowników/kart w tle:', e.message));
         }, 1500);
         return;
@@ -1605,9 +1608,64 @@ export class RogerClient extends EventEmitter {
   }
 
   /**
+   * Pobranie bieżących stanów wszystkich drzwi jednym zapytaniem (GET_DoorsStatesXML).
+   * Format XML identyczny jak DOOR_STATE_EVENT (9 kolumn Base64 CP-1250).
+   * Nie nadpisuje bogatszych wpisów w doorCache wartościami zastępczymi ('-', 'Brak', '???').
+   */
+  async getDoorsStates() {
+    return this.executeCommand('GET_DoorsStatesXML', (buf) => {
+      const start = buf.indexOf('TABLE <tables>');
+      if (start === -1) return { matched: false };
+      const end = buf.indexOf('</tables>', start);
+      if (end === -1) return { matched: false };
+
+      const xml = buf.slice(start, end + 9);
+      const rows = xml.match(/<row>[\s\S]*?<\/row>/g) || [];
+      const states = [];
+
+      rows.forEach((r) => {
+        const cols = [...r.matchAll(/<col>(.*?)<\/col>/g)].map(m => fromB64(m[1]));
+        if (cols.length >= 7 && cols[0]) {
+          const entry = {
+            name: cols[0],
+            mode: cols[1] || '',
+            identMethod: cols[2] || '',
+            alarmStatus: cols[3] || '',
+            counter: cols[4] || '',
+            doorStatus: cols[5] || '',
+            commStatus: cols[6] || '',
+            cprStatus: cols[7] || '',
+            armedStatus: cols[8] || '',
+            timestamp: new Date().toISOString()
+          };
+          states.push(entry);
+
+          const existing = this.doorCache.get(entry.name);
+          const isPlaceholder = (!entry.mode || entry.mode === '-') && (!entry.commStatus || entry.commStatus === 'Brak');
+          if (!existing) {
+            this.doorCache.set(entry.name, entry);
+          } else if (!isPlaceholder || (!existing.commStatus || existing.commStatus === 'Brak')) {
+            this.doorCache.set(entry.name, entry);
+          }
+        }
+      });
+
+      return {
+        matched: true,
+        data: states,
+        remainingBuffer: buf.slice(end + 9)
+      };
+    }, 10000);
+  }
+
+  /**
    * Pobranie listy czytników / drzwi skonfigurowanych w systemie
    */
   async getDoors() {
+    if (this.doorCache.size === 0 && this.isLoggedIn) {
+      await this.getDoorsStates().catch(() => {});
+    }
+
     return this.executeCommand('GET_ReaderNamesXML', (buf) => {
       const start = buf.indexOf('TABLE <tables>');
       if (start === -1) return { matched: false };
@@ -1629,8 +1687,13 @@ export class RogerClient extends EventEmitter {
           id: controllerId,
           name: name,
           group: group,
-          mode: cached.mode || 'Normalny',
-          doorStatus: cached.doorStatus || 'OK',
+          mode: (cached.mode && cached.mode !== '-') ? cached.mode : 'Normalny',
+          doorStatus: (cached.doorStatus && cached.doorStatus !== '-') ? cached.doorStatus : '—',
+          commStatus: cached.commStatus || '',
+          armedStatus: (cached.armedStatus && cached.armedStatus !== '-') ? cached.armedStatus : '',
+          identMethod: (cached.identMethod && cached.identMethod !== '- / -') ? cached.identMethod : '',
+          alarmStatus: (cached.alarmStatus && cached.alarmStatus !== '- / -') ? cached.alarmStatus : '',
+          cprStatus: (cached.cprStatus && cached.cprStatus !== '???') ? cached.cprStatus : '',
           lastUpdate: cached.timestamp || null
         });
       });
@@ -1644,20 +1707,65 @@ export class RogerClient extends EventEmitter {
   }
 
   /**
-   * Impulsowe otwarcie rygla drzwi (załączenie i po chwili zwolnienie)
+   * Natywne impulsowe otwarcie drzwi (czas otwarcia kontroluje bezpośrednio kontroler RACS 4).
+   * Uwaga: Controller_SwitchToON / Controller_SwitchToOFF to rozbrojenie [006] / uzbrojenie [007],
+   * dlatego nie wolno ich używać do otwierania drzwi.
    */
-  async pulseDoor(doorId, durationMs = 3000) {
+  async pulseDoor(doorId) {
     const id = parseInt(doorId, 10);
     if (!Number.isInteger(id) || id <= 0) throw new Error('Nieprawidłowe ID drzwi');
-    await this.executeAction(`Controller_SwitchToON ${id}`, 400);
+    await this.executeAction(`Controller_OpenDoor ${id}`, 500);
+    return { success: true, doorId: id, command: 'Controller_OpenDoor' };
+  }
 
-    setTimeout(() => {
-      if (this.isConnected && this.isLoggedIn) {
-        this.executeAction(`Controller_SwitchToOFF ${id}`, 400).catch(() => {});
-      }
-    }, durationMs);
+  /**
+   * Uzbrojenie lub rozbrojenie pojedynczego kontrolera drzwi.
+   * Uwaga do protokołu PR Master:
+   * - Controller_SwitchToOFF <id> -> [007]: Uzbrojenie kontrolera (armed = true)
+   * - Controller_SwitchToON <id>  -> [006]: Rozbrojenie kontrolera (armed = false)
+   */
+  async setDoorArmed(doorId, armed) {
+    const id = parseInt(doorId, 10);
+    if (!Number.isInteger(id) || id <= 0) throw new Error('Nieprawidłowe ID drzwi');
+    const cmdStr = armed ? `Controller_SwitchToOFF ${id}` : `Controller_SwitchToON ${id}`;
+    await this.executeAction(cmdStr, 500);
+    return { success: true, doorId: id, armed: Boolean(armed), command: cmdStr };
+  }
 
-    return { success: true, doorId: id, durationMs };
+  /**
+   * Globalne uzbrojenie lub rozbrojenie wszystkich kontrolerów w obiekcie.
+   * Entire_AllControllersToOFF -> uzbrojenie, Entire_AllControllersToON -> rozbrojenie.
+   */
+  async setEntireDoorsArmed(armed) {
+    const cmdStr = armed ? 'Entire_AllControllersToOFF' : 'Entire_AllControllersToON';
+    await this.executeAction(cmdStr, 500);
+    return { success: true, armed: Boolean(armed), command: cmdStr };
+  }
+
+  /**
+   * Kasowanie alarmu pojedynczego kontrolera drzwi (Controller_CancelControllerAlarm)
+   */
+  async cancelDoorAlarm(doorId) {
+    const id = parseInt(doorId, 10);
+    if (!Number.isInteger(id) || id <= 0) throw new Error('Nieprawidłowe ID drzwi');
+    await this.executeAction(`Controller_CancelControllerAlarm ${id}`, 500);
+    return { success: true, doorId: id, command: 'Controller_CancelControllerAlarm' };
+  }
+
+  /**
+   * Kasowanie wszystkich aktywnych alarmów w systemie (Command_CancelAllAlarms)
+   */
+  async cancelAllAlarms() {
+    await this.executeAction('Command_CancelAllAlarms', 500);
+    return { success: true, command: 'Command_CancelAllAlarms' };
+  }
+
+  /**
+   * Zdalna synchronizacja zegarów wszystkich kontrolerów z serwerem PR Master (Command_SetSystemClocks)
+   */
+  async syncSystemClocks() {
+    await this.executeAction('Command_SetSystemClocks', 800);
+    return { success: true, command: 'Command_SetSystemClocks' };
   }
 
   /**
