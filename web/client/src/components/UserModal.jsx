@@ -16,7 +16,8 @@ import {
   InfoIcon,
   EditIcon,
   EyeIcon,
-  EyeOffIcon
+  EyeOffIcon,
+  ShieldIcon
 } from './Icons.jsx';
 import UserHistoryModal from './UserHistoryModal.jsx';
 
@@ -152,6 +153,28 @@ export default function UserModal({
   const [cardPrefix, setCardPrefix] = useState('3c00');
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [showPin, setShowPin] = useState(false);
+  const [accessMap, setAccessMap] = useState(null);
+  const [zoneReadersMap, setZoneReadersMap] = useState({});
+
+  useEffect(() => {
+    let active = true;
+    authFetch('/api/access-map')
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => { if (active && data && data.byGroup) setAccessMap(data); })
+      .catch(() => {});
+    authFetch('/api/zones')
+      .then(r => (r.ok ? r.json() : null))
+      .then(list => {
+        if (!active || !Array.isArray(list)) return;
+        const map = {};
+        for (const z of list) {
+          if (z && z.name) map[z.name] = Array.isArray(z.readers) ? z.readers : [];
+        }
+        setZoneReadersMap(map);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   // Status dostępności i unikalności karty w systemie (na żywo)
   const [cardCheck, setCardCheck] = useState({
@@ -788,6 +811,38 @@ export default function UserModal({
                     <option value="Bez grupy">Bez grupy</option>
                   )}
                 </select>
+
+                {accessMap && (() => {
+                  const allowed = accessMap.byGroup?.[formData.group] || [];
+                  return (
+                    <div style={{ marginTop: '0.45rem', display: 'flex', flexWrap: 'wrap', gap: '0.35rem', alignItems: 'center' }}>
+                      <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                        <ShieldIcon size={11} color="#38bdf8" /> Strefy dostępu:
+                      </span>
+                      {allowed.length > 0 ? allowed.map((item) => {
+                        const readers = zoneReadersMap[item.zone] || [];
+                        const tooltip = readers.length > 0
+                          ? `Strefa ${item.zone} (${item.schedule}) — czytniki: ${readers.join(', ')}`
+                          : `Strefa ${item.zone} (${item.schedule})`;
+                        return (
+                          <span
+                            key={item.zone}
+                            className="badge badge-info"
+                            title={tooltip}
+                            style={{ fontSize: '0.7rem', padding: '0.15rem 0.45rem' }}
+                          >
+                            {item.zone}
+                            {item.schedule && item.schedule !== '00:00-23:59' ? ` (${item.schedule})` : ''}
+                          </span>
+                        );
+                      }) : (
+                        <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                          Brak przypisanego dostępu do stref
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Nr ewidencyjny & Telefon */}

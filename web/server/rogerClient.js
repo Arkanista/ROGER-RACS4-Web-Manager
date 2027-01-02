@@ -1769,6 +1769,155 @@ export class RogerClient extends EventEmitter {
   }
 
   /**
+   * Pobranie mapy dostępu (GET_AccessMapXML) z 60-sekundowym cache.
+   * Format XML z PR Master:
+   *   Row 0 (nagłówek): ["", zone1, zone2, ...]
+   *   Row 1..N:         [groupName, scheduleZone1, scheduleZone2, ...] (pusty ciąg = brak dostępu)
+   */
+  async getAccessMap(forceRefresh = false) {
+    const now = Date.now();
+    if (!forceRefresh && this._accessMapCache && (now - this._accessMapCache.ts < 60000)) {
+      return this._accessMapCache.data;
+    }
+
+    const data = await this.executeCommand('GET_AccessMapXML', (buf) => {
+      const start = buf.indexOf('TABLE <tables>');
+      if (start === -1) return { matched: false };
+      const end = buf.indexOf('</tables>', start);
+      if (end === -1) return { matched: false };
+
+      const xml = buf.slice(start, end + 9);
+      const rows = xml.match(/<row>[\s\S]*?<\/row>/g) || [];
+      if (rows.length === 0) {
+        return {
+          matched: true,
+          data: { zones: [], groups: [], byGroup: {} },
+          remainingBuffer: buf.slice(end + 9)
+        };
+      }
+
+      const decodeRow = (rowXml) => [...rowXml.matchAll(/<col>([^<]*)<\/col>/g)].map(m => fromB64(m[1]));
+      const headerCols = decodeRow(rows[0]);
+      const zones = headerCols.slice(1).map(z => String(z || '').trim());
+      const groups = [];
+      const byGroup = {};
+
+      for (let i = 1; i < rows.length; i++) {
+        const cols = decodeRow(rows[i]);
+        const groupName = String(cols[0] || '').trim();
+        if (!groupName) continue;
+        const allowedZones = [];
+        for (let z = 0; z < zones.length; z++) {
+          const schedule = String(cols[z + 1] || '').trim();
+          const zoneName = zones[z];
+          if (zoneName && schedule) {
+            allowedZones.push({ zone: zoneName, schedule });
+          }
+        }
+        groups.push({ name: groupName, zones: allowedZones });
+        byGroup[groupName] = allowedZones;
+      }
+
+      return {
+        matched: true,
+        data: { zones: zones.filter(Boolean), groups, byGroup },
+        remainingBuffer: buf.slice(end + 9)
+      };
+    }, 15000);
+
+    this._accessMapCache = { ts: now, data };
+    return data;
+  }
+
+  /**
+   * Pobranie topologii stref wraz z przypisanymi czytnikami (GET_ZonesWithReadersXML) z 60-sekundowym cache.
+   * Format XML z PR Master:
+   *   <row><col>{zoneNameB64}</col><table/></row>
+   *   <row><col>{zoneNameB64}</col><table><row><col>{readerNameB64}</col></row>...</table></row>
+   */
+  async getZonesWithReaders(forceRefresh = false) {
+    const now = Date.now();
+    if (!forceRefresh && this._zonesCache && (now - this._zonesCache.ts < 60000)) {
+      return this._zonesCache.data;
+    }
+
+    const data = await this.executeCommand('GET_ZonesWithReadersXML', (buf) => {
+      const start = buf.indexOf('TABLE <tables>');
+      if (start === -1) return { matched: false };
+      const end = buf.indexOf('</tables>', start);
+      if (end === -1) return { matched: false };
+
+      const xml = buf.slice(start, end + 9);
+      const innerStart = xml.indexOf('<table>');
+      const innerEnd = xml.lastIndexOf('</table>');
+      const body = (innerStart !== -1 && innerEnd !== -1)
+        ? xml.slice(innerStart + 7, innerEnd)
+        : xml;
+
+      const zones = [];
+      const rowRegex = /<row><col>([^<]*)<\/col>(<table\/>|<table>[\s\S]*?<\/table>)<\/row>/g;
+      let m;
+      let idx = 0;
+      while ((m = rowRegex.exec(body)) !== null) {
+        idx += 1;
+        const zoneName = fromB64(m[1]).trim();
+        const nestedXml = m[2] || '';
+        const readers = [];
+        if (nestedXml.startsWith('<table>')) {
+          const cols = [...nestedXml.matchAll(/<col>([^<]*)<\/col>/g)].map(cm => fromB64(cm[1]).trim());
+          for (const rName of cols) {
+            if (rName) readers.push(rName);
+          }
+        }
+        zones.push({
+          id: idx,
+          name: zoneName,
+          readers
+        });
+      }
+
+      return {
+        matched: true,
+        data: zones,
+        remainingBuffer: buf.slice(end + 9)
+      };
+    }, 15000);
+
+    this._zonesCache = { ts: now, data };
+    return data;
+  }
+
+  /**
+   * Ustawienie trybu pracy dla całej strefy (Zone_Set*)
+   * Uwaga: serwer PR Master używa oryginalnej pisowni 'SetBarriedMode' (literówka producenta).
+   */
+  async setZoneMode(zoneId, mode) {
+    const id = parseInt(zoneId, 10);
+    if (!Number.isInteger(id) || id <= 0) throw new Error('Nieprawidłowe ID strefy');
+    const cmdMap = {
+      normal: `Zone_SetNormalMode ${id}`,
+      unlock: `Zone_SetUnlockMode ${id}`,
+      conditional_unlock: `Zone_SetConditionalUnlockMode ${id}`,
+      lock: `Zone_SetBarriedMode ${id}`
+    };
+    const cmdStr = cmdMap[mode];
+    if (!cmdStr) throw new Error(`Nieprawidłowy tryb strefy: ${mode}`);
+    await this.executeAction(cmdStr, 500);
+    return { success: true, zoneId: id, mode, command: cmdStr };
+  }
+
+  /**
+   * Uzbrojenie (armed = true -> Zone_SwitchZoneToOFF) lub rozbrojenie (armed = false -> Zone_SwitchZoneToON) strefy
+   */
+  async setZoneArmed(zoneId, armed) {
+    const id = parseInt(zoneId, 10);
+    if (!Number.isInteger(id) || id <= 0) throw new Error('Nieprawidłowe ID strefy');
+    const cmdStr = armed ? `Zone_SwitchZoneToOFF ${id}` : `Zone_SwitchZoneToON ${id}`;
+    await this.executeAction(cmdStr, 500);
+    return { success: true, zoneId: id, armed: Boolean(armed), command: cmdStr };
+  }
+
+  /**
    * Ustawienie trybu pracy drzwi: 'normal', 'unlock', 'conditional_unlock' lub 'lock'
    * Uwaga: serwer PR Master używa oryginalnej pisowni 'SetBarriedMode' (literówka producenta).
    */

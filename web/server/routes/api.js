@@ -1137,6 +1137,87 @@ router.post('/system/sync-clocks', authenticateToken, requireRole(['ADMIN']), as
   }
 });
 
+/**
+ * Pobranie mapy dostępu (grupa -> dozwolone strefy i harmonogramy)
+ */
+router.get('/access-map', authenticateToken, requireAnyPermission(['users.view', 'doors.view']), async (req, res) => {
+  try {
+    const force = req.query.refresh === '1';
+    const data = await rogerClient.getAccessMap(force);
+    res.json(data);
+  } catch (err) {
+    console.error('API /access-map błąd:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * Pobranie topologii stref wraz z przypisanymi czytnikami/drzwiami
+ */
+router.get('/zones', authenticateToken, requirePermission('doors.view'), async (req, res) => {
+  try {
+    const force = req.query.refresh === '1';
+    const zones = await rogerClient.getZonesWithReaders(force);
+    res.json(zones);
+  } catch (err) {
+    console.error('API /zones błąd:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * Zmiana trybu pracy całej strefy
+ */
+router.post('/zones/:id/mode', authenticateToken, requirePermission('doors.mode'), async (req, res) => {
+  try {
+    const zoneId = parseInt(req.params.id, 10);
+    if (!Number.isInteger(zoneId) || zoneId <= 0) {
+      return res.status(400).json({ error: 'Nieprawidłowe ID strefy' });
+    }
+    const { mode, zoneName = '' } = req.body || {};
+    if (!VALID_DOOR_MODES.includes(mode)) {
+      return res.status(400).json({
+        error: 'Nieprawidłowy tryb. Dopuszczalne: "normal", "unlock", "conditional_unlock" lub "lock"'
+      });
+    }
+
+    const result = await rogerClient.setZoneMode(zoneId, mode);
+    const ip = cleanIp(req.ip || req.socket.remoteAddress || '');
+    await logAudit('SET_ZONE_MODE', zoneId, { zoneName: String(zoneName || '').trim(), mode, command: result.command }, req.user?.username || 'admin', ip);
+
+    res.json({ success: true, zoneId, mode });
+  } catch (err) {
+    console.error(`API /zones/${req.params.id}/mode błąd:`, err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * Uzbrojenie lub rozbrojenie całej strefy
+ */
+router.post('/zones/:id/arm', authenticateToken, requirePermission('doors.mode'), async (req, res) => {
+  try {
+    const zoneId = parseInt(req.params.id, 10);
+    if (!Number.isInteger(zoneId) || zoneId <= 0) {
+      return res.status(400).json({ error: 'Nieprawidłowe ID strefy' });
+    }
+    if (typeof req.body?.armed !== 'boolean') {
+      return res.status(400).json({ error: 'Wymagane pole boolean: "armed" (true = uzbrój, false = rozbrój).' });
+    }
+    const armed = req.body.armed;
+    const zoneName = String(req.body?.zoneName || '').trim();
+
+    const result = await rogerClient.setZoneArmed(zoneId, armed);
+    const ip = cleanIp(req.ip || req.socket.remoteAddress || '');
+    await logAudit(armed ? 'ARM_ZONE' : 'DISARM_ZONE', zoneId, { zoneName, armed, command: result.command }, req.user?.username || 'admin', ip);
+
+    res.json({ success: true, zoneId, armed });
+  } catch (err) {
+    console.error(`API /zones/${req.params.id}/arm błąd:`, err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 const VALID_DOOR_MODES = ['normal', 'unlock', 'conditional_unlock', 'lock'];
 
 /**

@@ -1182,6 +1182,42 @@ export function anonymizeApiResponse(rawUrl, data) {
   if (pathname === '/api/doors') {
     return Array.isArray(data) ? data.map(anonymizeDoor) : data;
   }
+  if (pathname === '/api/zones') {
+    if (!Array.isArray(data)) return data;
+    return data.map(z => ({
+      ...z,
+      name: z?.name ? getDemoGroupName(z.name) : z?.name,
+      readers: Array.isArray(z?.readers) ? z.readers.map(r => getDemoDoorName(r)) : []
+    }));
+  }
+  if (pathname === '/api/access-map') {
+    if (!data || typeof data !== 'object') return data;
+    const zones = Array.isArray(data.zones) ? data.zones.map(z => getDemoGroupName(z)) : [];
+    const groups = Array.isArray(data.groups)
+      ? data.groups.map(g => ({
+          name: g?.name ? getDemoGroupName(g.name) : g?.name,
+          zones: Array.isArray(g?.zones)
+            ? g.zones.map(item => ({
+                zone: item?.zone ? getDemoGroupName(item.zone) : item?.zone,
+                schedule: item?.schedule || ''
+              }))
+            : []
+        }))
+      : [];
+    const byGroup = {};
+    if (data.byGroup && typeof data.byGroup === 'object') {
+      for (const [k, list] of Object.entries(data.byGroup)) {
+        const demoKey = getDemoGroupName(k);
+        byGroup[demoKey] = Array.isArray(list)
+          ? list.map(item => ({
+              zone: item?.zone ? getDemoGroupName(item.zone) : item?.zone,
+              schedule: item?.schedule || ''
+            }))
+          : [];
+      }
+    }
+    return { zones, groups, byGroup };
+  }
   if (pathname === '/api/events/doors') {
     return Array.isArray(data) ? data.map(getDemoDoorName).sort() : data;
   }

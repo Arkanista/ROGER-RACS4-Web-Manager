@@ -22,7 +22,7 @@ import urllib3
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
-__version__ = "1.6.0"
+__version__ = "1.7.0"
 
 IS_WINDOWS = sys.platform == "win32"
 ROGER_VID = 0x23E7

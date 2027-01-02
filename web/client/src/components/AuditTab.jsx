@@ -173,6 +173,12 @@ export default function AuditTab({ permissions = null }) {
         return <WarningIcon size={14} color="#f87171" />;
       case 'SYNC_SYSTEM_CLOCKS':
         return <ActivityIcon size={14} color="#38bdf8" />;
+      case 'SET_ZONE_MODE':
+        return <DoorIcon size={14} color="#a78bfa" />;
+      case 'ARM_ZONE':
+        return <ShieldIcon size={14} color="#34d399" />;
+      case 'DISARM_ZONE':
+        return <ShieldIcon size={14} color="#fbbf24" />;
       case 'TEST_DOOR_COMMUNICATION':
       case 'TEST_ALL_DOORS_COMMUNICATION':
         return <ActivityIcon size={14} color="#a78bfa" />;
@@ -269,6 +275,24 @@ export default function AuditTab({ permissions = null }) {
         return (
           <span className="badge badge-info" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap' }}>
             <ActivityIcon size={12} /> Zegary Systemu
+          </span>
+        );
+      case 'SET_ZONE_MODE':
+        return (
+          <span className="badge badge-group" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap' }}>
+            <DoorIcon size={12} /> Tryb Strefy
+          </span>
+        );
+      case 'ARM_ZONE':
+        return (
+          <span className="badge badge-success" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap' }}>
+            <ShieldIcon size={12} /> Uzbrojenie Strefy
+          </span>
+        );
+      case 'DISARM_ZONE':
+        return (
+          <span className="badge badge-warning" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap' }}>
+            <ShieldIcon size={12} /> Rozbrojenie Strefy
           </span>
         );
       case 'TEST_DOOR_COMMUNICATION':
@@ -377,6 +401,14 @@ export default function AuditTab({ permissions = null }) {
         return 'Skasowano wszystkie aktywne alarmy w systemie';
       case 'SYNC_SYSTEM_CLOCKS':
         return 'Wysłano polecenie synchronizacji zegarów kontrolerów z PR Master';
+      case 'SET_ZONE_MODE': {
+        const modeLabel = AUDIT_DOOR_MODE_LABELS[details.mode] || details.mode || 'Normalny';
+        return `Ustawiono tryb "${modeLabel}" dla strefy: ${details.zoneName || `#${target_id}`}`;
+      }
+      case 'ARM_ZONE':
+        return `Uzbrojono strefę: ${details.zoneName || `#${target_id}`}`;
+      case 'DISARM_ZONE':
+        return `Rozbrojono strefę: ${details.zoneName || `#${target_id}`}`;
       case 'SET_DOOR_MODE': {
         const modeLabel = AUDIT_DOOR_MODE_LABELS[details.mode] || details.mode || 'Normalny';
         return `Ustawiono tryb "${modeLabel}" dla: ${log.doorName || `Przejście #${target_id}`}`;
