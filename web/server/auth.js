@@ -9,10 +9,27 @@ import { run, get, query, getSetting } from './db.js';
 import {
   resolveUserPermissions,
   serializePermissionsForDb,
+  getDefaultPermissionsForRole,
   permissionsEqual,
   countEnabledPermissions,
   ALL_PERMISSION_KEYS
 } from './permissions.js';
+
+// Słuchacze unieważnienia sesji (np. zamykanie aktywnych połączeń SSE po zmianie uprawnień/roli/hasła)
+const sessionRevocationListeners = new Set();
+
+export function registerSessionRevocationListener(fn) {
+  if (typeof fn === 'function') sessionRevocationListeners.add(fn);
+  return () => sessionRevocationListeners.delete(fn);
+}
+
+export function notifySessionRevoked(userId) {
+  const numId = Number(userId);
+  if (!Number.isFinite(numId)) return;
+  for (const fn of sessionRevocationListeners) {
+    try { fn(numId); } catch (_) {}
+  }
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -467,6 +484,7 @@ router.post('/change-password', authenticateToken, async (req, res) => {
       'UPDATE users SET password = ?, token_version = COALESCE(token_version, 0) + 1 WHERE id = ?',
       [hashed, req.user.id]
     );
+    notifySessionRevoked(req.user.id);
 
     const updated = await get('SELECT COALESCE(token_version, 0) as token_version FROM users WHERE id = ?', [req.user.id]);
     const timeoutDays = await getSessionTimeoutDays();
@@ -508,11 +526,14 @@ router.get('/users', authenticateToken, requireRole(['ADMIN']), async (req, res)
       FROM users 
       ORDER BY id ASC
     `);
-    const mapped = users.map((u) => ({
-      ...u,
-      permissions: resolveUserPermissions(u.role, u.permissions),
-      has_custom_permissions: Boolean(u.permissions && u.role !== 'ADMIN')
-    }));
+    const mapped = users.map((u) => {
+      const resolved = resolveUserPermissions(u.role, u.permissions);
+      return {
+        ...u,
+        permissions: resolved,
+        has_custom_permissions: u.role !== 'ADMIN' && !permissionsEqual(resolved, getDefaultPermissionsForRole(u.role))
+      };
+    });
     res.json(mapped);
   } catch (err) {
     res.status(500).json({ error: 'Błąd pobierania listy użytkowników' });
@@ -661,6 +682,11 @@ router.put('/users/:id', authenticateToken, requireRole(['ADMIN']), async (req, 
       );
     }
 
+    const sessionRevoked = Boolean(hasPasswordInput || roleChanged || permissionsChanged);
+    if (sessionRevoked) {
+      notifySessionRevoked(targetId);
+    }
+
     const ip = cleanIp(req.ip || req.socket?.remoteAddress || '');
     const changedKeys = permissionsChanged
       ? ALL_PERMISSION_KEYS.filter((k) => Boolean(prevResolved[k]) !== Boolean(nextResolved[k]))
@@ -723,6 +749,7 @@ router.delete('/users/:id', authenticateToken, requireRole(['ADMIN']), async (re
     await run('DELETE FROM user_webauthn_credentials WHERE user_id = ?', [targetId]);
     await run('DELETE FROM user_auth_challenges WHERE user_id = ?', [targetId]);
     await run('DELETE FROM users WHERE id = ?', [targetId]);
+    notifySessionRevoked(targetId);
 
     const ip = cleanIp(req.ip || req.socket?.remoteAddress || '');
     await run(

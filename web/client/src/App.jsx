@@ -207,10 +207,12 @@ export default function App() {
 
   const handleOpenRogerUser = useCallback(async (userId, userName, eventContext) => {
     if (userId) {
+      if (!canEditUsers) return;
       setEditingRogerUser({ id: userId, name: userName });
       return;
     }
     if (userName && userName !== '-' && userName !== 'Użytkownik nieznany') {
+      if (!canEditUsers) return;
       try {
         const res = await authFetch('/api/users');
         if (res.ok) {
@@ -224,13 +226,14 @@ export default function App() {
       } catch (e) {}
     }
     // Nowy użytkownik / przypisanie nieznanej karty
+    if (!canCreateUsers) return;
     setEditingRogerUser({
       id: -1,
       firstName: '',
       lastName: '',
       transponderCode: eventContext?.card40 || eventContext?.card24 || ''
     });
-  }, []);
+  }, [canEditUsers, canCreateUsers]);
 
   // Pobieranie statusu i grup po zalogowaniu (zgodnie z uprawnieniami konta)
   useEffect(() => {
@@ -677,7 +680,7 @@ export default function App() {
                   canCreate: canCreateUsers,
                   canEdit: canEditUsers,
                   canDelete: canDeleteUsers,
-                  canViewHistory: canViewUserHistory || canViewEventsHistory,
+                  canViewHistory: canViewUserHistory,
                   canExport: canExportUsers,
                   canUseReader: canAccessReaderBackend
                 }}
@@ -703,13 +706,13 @@ export default function App() {
                 isConnected={status.connected}
                 onClearEvents={() => setLiveEvents([])}
                 onOpenUser={(canEditUsers || canCreateUsers) ? handleOpenRogerUser : null}
-                onOpenHistory={(canViewUserHistory || canViewEventsHistory) ? setHistoryModalTarget : null}
+                onOpenHistory={canViewUserHistory ? setHistoryModalTarget : null}
                 permissions={{
                   canViewHistory: canViewEventsHistory,
                   canExport: canExportEvents,
                   canEditUsers,
                   canCreateUsers,
-                  canViewUserHistory: canViewUserHistory || canViewEventsHistory
+                  canViewUserHistory
                 }}
               />
             )}
@@ -717,7 +720,7 @@ export default function App() {
               <AuditTab
                 key={`audit-${demoMode ? 'demo' : 'real'}`}
                 permissions={{
-                  canViewUserHistory: canViewUserHistory || canViewEventsHistory,
+                  canViewUserHistory,
                   canEditUsers,
                   canExportUsers
                 }}
@@ -791,7 +794,7 @@ export default function App() {
           canDelete={canDeleteUsers}
           canEditUsers={canEditUsers}
           canUseReader={canAccessReaderBackend}
-          canViewHistory={canViewUserHistory || canViewEventsHistory}
+          canViewHistory={canViewUserHistory}
           canExportHistory={canExportUsers}
           onClose={() => setEditingRogerUser(null)}
           onSave={() => {
@@ -802,11 +805,11 @@ export default function App() {
       )}
 
       {/* Modal historii użycia karty / użytkownika */}
-      {historyModalTarget && (
+      {historyModalTarget && canViewUserHistory && (
         <UserHistoryModal
           user={historyModalTarget.user}
           cardCode={historyModalTarget.cardCode}
-          canExport={canExportUsers || canExportEvents}
+          canExport={canExportUsers}
           onClose={() => setHistoryModalTarget(null)}
           onEditUser={canEditUsers ? (user) => {
             setHistoryModalTarget(null);

@@ -879,25 +879,27 @@ export default function UserModal({
                     <CardIcon size={14} color="#38bdf8" />
                     Numer karty transpondera
                   </label>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={startCardScan}
-                    style={{
-                      fontSize: '0.74rem',
-                      padding: '0.2rem 0.55rem',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.35rem',
-                      borderColor: isReadingUsb ? '#eab308' : '#10b981',
-                      color: isReadingUsb ? '#facc15' : '#34d399',
-                      background: isReadingUsb ? 'rgba(234, 179, 8, 0.15)' : 'rgba(16, 185, 129, 0.1)'
-                    }}
-                    title="Aktywuj czytnik USB Roger RUD-2 i wczytaj kartę"
-                  >
-                    <span style={{ width: 6, height: 6, borderRadius: '50%', background: isReadingUsb ? '#eab308' : '#10b981', display: 'inline-block' }} />
-                    {isReadingUsb ? 'Czekam na kartę...' : 'Wczytaj z czytnika USB'}
-                  </button>
+                  {canUseReader && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={startCardScan}
+                      style={{
+                        fontSize: '0.74rem',
+                        padding: '0.2rem 0.55rem',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.35rem',
+                        borderColor: isReadingUsb ? '#eab308' : '#10b981',
+                        color: isReadingUsb ? '#facc15' : '#34d399',
+                        background: isReadingUsb ? 'rgba(234, 179, 8, 0.15)' : 'rgba(16, 185, 129, 0.1)'
+                      }}
+                      title="Aktywuj czytnik USB Roger RUD-2 i wczytaj kartę"
+                    >
+                      <span style={{ width: 6, height: 6, borderRadius: '50%', background: isReadingUsb ? '#eab308' : '#10b981', display: 'inline-block' }} />
+                      {isReadingUsb ? 'Czekam na kartę...' : 'Wczytaj z czytnika USB'}
+                    </button>
+                  )}
                 </div>
 
                 <div style={{ display: 'flex', gap: '0.4rem' }}>

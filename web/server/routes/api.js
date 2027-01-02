@@ -44,7 +44,7 @@ function readAppVersion() {
   return '1.0.0';
 }
 const APP_VERSION = readAppVersion();
-import { authenticateToken, requireRole, cleanIp } from '../auth.js';
+import { authenticateToken, requireRole, cleanIp, registerSessionRevocationListener } from '../auth.js';
 import {
   hasPermission,
   hasAnyPermission,
@@ -63,6 +63,16 @@ export const router = express.Router();
 
 // Lista subskrybentów Server-Sent Events (SSE) z kontekstem uprawnień użytkownika
 const sseClients = new Map(); // res -> { user }
+
+// Natychmiastowe zamknięcie aktywnych strumieni SSE po unieważnieniu sesji / zmianie uprawnień
+registerSessionRevocationListener((userId) => {
+  for (const [res, meta] of sseClients.entries()) {
+    if (Number(meta?.user?.id) === Number(userId)) {
+      sseClients.delete(res);
+      try { res.end(); } catch (_) {}
+    }
+  }
+});
 
 function canReceiveSseEvent(user, type) {
   if (!user) return false;
@@ -212,7 +222,7 @@ router.get('/events/recent', authenticateToken, requirePermission('events.view')
 /**
  * Historia użycia karty / użytkownika (z bufora serwera na żywo + trwałej bazy SQLite)
  */
-router.get('/users/:id/history', authenticateToken, requireAnyPermission(['users.history', 'events.history']), async (req, res) => {
+router.get('/users/:id/history', authenticateToken, requirePermission('users.history'), async (req, res) => {
   try {
     const userId = parseInt(req.params.id, 10);
     if (!Number.isInteger(userId) || userId <= 0) {
@@ -340,7 +350,7 @@ router.get('/users/:id/history', authenticateToken, requireAnyPermission(['users
 /**
  * Historia użycia konkretnej karty (np. nieznana karta z widoku zdarzeń na żywo)
  */
-router.get('/cards/:code/history', authenticateToken, requireAnyPermission(['users.history', 'events.history']), async (req, res) => {
+router.get('/cards/:code/history', authenticateToken, requirePermission('users.history'), async (req, res) => {
   try {
     const cardCode = req.params.code;
     const limit = Math.min(parseInt(req.query.limit, 10) || 500, 2000);

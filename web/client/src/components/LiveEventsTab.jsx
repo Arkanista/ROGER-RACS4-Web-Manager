@@ -1189,12 +1189,12 @@ export default function LiveEventsTab({ events = [], isConnected = true, onClear
                         {isCardRelated && hasCardNumber ? (
                           <span
                             className="badge-card40"
-                            style={{ whiteSpace: 'nowrap', cursor: onOpenHistory ? 'pointer' : undefined }}
-                            onClick={() => onOpenHistory && onOpenHistory({
+                            style={{ whiteSpace: 'nowrap', cursor: (onOpenHistory && canViewUserHistory) ? 'pointer' : undefined }}
+                            onClick={() => onOpenHistory && canViewUserHistory && onOpenHistory({
                               user: hasRealUser ? { id: ev.userId, name: ev.userName, card40: ev.card40, card24: ev.card24 } : null,
                               cardCode: ev.card40 || ev.card24 || null
                             })}
-                            title={onOpenHistory ? "Kliknij, aby otworzyć historię użycia tej karty" : undefined}
+                            title={(onOpenHistory && canViewUserHistory) ? "Kliknij, aby otworzyć historię użycia tej karty" : undefined}
                           >
                             {ev.card40}
                           </span>
@@ -1208,12 +1208,12 @@ export default function LiveEventsTab({ events = [], isConnected = true, onClear
                         {isCardRelated && ev.card24 && !isFakeCard ? (
                           <span
                             className="badge-card24"
-                            style={{ whiteSpace: 'nowrap', cursor: onOpenHistory ? 'pointer' : undefined }}
-                            onClick={() => onOpenHistory && onOpenHistory({
+                            style={{ whiteSpace: 'nowrap', cursor: (onOpenHistory && canViewUserHistory) ? 'pointer' : undefined }}
+                            onClick={() => onOpenHistory && canViewUserHistory && onOpenHistory({
                               user: hasRealUser ? { id: ev.userId, name: ev.userName, card40: ev.card40, card24: ev.card24 } : null,
                               cardCode: ev.card40 || ev.card24 || null
                             })}
-                            title={onOpenHistory ? "Kliknij, aby otworzyć historię użycia tej karty" : undefined}
+                            title={(onOpenHistory && canViewUserHistory) ? "Kliknij, aby otworzyć historię użycia tej karty" : undefined}
                           >
                             {ev.card24}
                           </span>
@@ -1227,12 +1227,12 @@ export default function LiveEventsTab({ events = [], isConnected = true, onClear
                         {isCardRelated && ev.card8_16 && !isFakeCard ? (
                           <span
                             className="badge-card8_16"
-                            style={{ whiteSpace: 'nowrap', cursor: onOpenHistory ? 'pointer' : undefined }}
-                            onClick={() => onOpenHistory && onOpenHistory({
+                            style={{ whiteSpace: 'nowrap', cursor: (onOpenHistory && canViewUserHistory) ? 'pointer' : undefined }}
+                            onClick={() => onOpenHistory && canViewUserHistory && onOpenHistory({
                               user: hasRealUser ? { id: ev.userId, name: ev.userName, card40: ev.card40, card24: ev.card24 } : null,
                               cardCode: ev.card40 || ev.card24 || null
                             })}
-                            title={onOpenHistory ? "Kliknij, aby otworzyć historię użycia tej karty" : undefined}
+                            title={(onOpenHistory && canViewUserHistory) ? "Kliknij, aby otworzyć historię użycia tej karty" : undefined}
                           >
                             {ev.card8_16}
                           </span>

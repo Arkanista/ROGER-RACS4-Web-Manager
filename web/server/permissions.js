@@ -146,6 +146,10 @@ export function serializePermissionsForDb(role, rawPermissions) {
     return null;
   }
   const normalized = sanitizePermissions(rawPermissions, role);
+  // Jeśli uprawnienia są identyczne z domyślnymi dla roli, zapisz NULL (brak flagi "Własne")
+  if (permissionsEqual(normalized, getDefaultPermissionsForRole(role))) {
+    return null;
+  }
   return JSON.stringify(normalized);
 }
 

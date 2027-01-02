@@ -64,12 +64,15 @@ export default function AuditTab({ permissions = null }) {
       const rawCard = details.transponderCode || details.card || details.card40 || details.cardCode || '';
       const cardFormats = rawCard ? convertCardFormats(rawCard) : { card40: '', card24: '', card8_16: '' };
 
-      // Nazwa użytkownika
+      // Nazwa użytkownika (dotyczy wyłącznie posiadaczy kart PR Master, nie kont panelu PANEL_USER_*)
+      const isPanelUserAction = Boolean(log.action && log.action.startsWith('PANEL_USER_'));
       let userName = '';
-      if (details.firstName || details.lastName) {
-        userName = `${details.firstName || ''} ${details.lastName || ''}`.trim();
-      } else if (log.action && log.action.includes('USER') && log.target_id && log.target_id !== 'ALL' && log.target_id !== '-') {
-        userName = `Użytkownik #${log.target_id}`;
+      if (!isPanelUserAction) {
+        if (details.firstName || details.lastName) {
+          userName = `${details.firstName || ''} ${details.lastName || ''}`.trim();
+        } else if (log.action && log.action.includes('USER') && log.target_id && log.target_id !== 'ALL' && log.target_id !== '-') {
+          userName = `Użytkownik #${log.target_id}`;
+        }
       }
 
       // Grupa
@@ -529,6 +532,8 @@ export default function AuditTab({ permissions = null }) {
                         <span style={{ color: '#38bdf8', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap' }}>
                           <DoorIcon size={13} color="#38bdf8" /> Wszystkie przejścia
                         </span>
+                      ) : log.action?.startsWith('PANEL_USER_') && log.details?.username ? (
+                        <span style={{ color: 'var(--text-dim)', whiteSpace: 'nowrap' }}>@{log.details.username}</span>
                       ) : log.target_id && log.target_id !== '-' && !hasUser ? (
                         <span style={{ color: 'var(--text-dim)', whiteSpace: 'nowrap' }}>{log.target_id}</span>
                       ) : (
@@ -547,9 +552,10 @@ export default function AuditTab({ permissions = null }) {
                             alignItems: 'center',
                             gap: '0.35rem',
                             whiteSpace: 'nowrap',
-                            cursor: 'pointer'
+                            cursor: canViewUserHistory ? 'pointer' : 'default'
                           }}
                           onClick={() => {
+                            if (!canViewUserHistory) return;
                             setSelectedHistoryTarget({
                               user: {
                                 id: log.target_id && !isNaN(Number(log.target_id)) ? Number(log.target_id) : null,
@@ -562,10 +568,10 @@ export default function AuditTab({ permissions = null }) {
                               cardCode: log.cardFormats.card40
                             });
                           }}
-                          title="Kliknij, aby otworzyć historię zdarzeń tego użytkownika"
+                          title={canViewUserHistory ? 'Kliknij, aby otworzyć historię zdarzeń tego użytkownika' : undefined}
                         >
                           <UserIcon size={13} color="#38bdf8" />
-                          <span style={{ textDecoration: 'underline', textUnderlineOffset: '2px', textDecorationColor: 'rgba(56, 189, 248, 0.4)' }}>
+                          <span style={{ textDecoration: canViewUserHistory ? 'underline' : 'none', textUnderlineOffset: '2px', textDecorationColor: 'rgba(56, 189, 248, 0.4)' }}>
                             {log.userName}
                           </span>
                         </span>
@@ -590,8 +596,9 @@ export default function AuditTab({ permissions = null }) {
                       {log.cardFormats.card40 ? (
                         <span
                           className="badge-card40"
-                          style={{ whiteSpace: 'nowrap', cursor: 'pointer' }}
+                          style={{ whiteSpace: 'nowrap', cursor: canViewUserHistory ? 'pointer' : 'default' }}
                           onClick={() => {
+                            if (!canViewUserHistory) return;
                             setSelectedHistoryTarget({
                               cardCode: log.cardFormats.card40,
                               user: {
@@ -604,7 +611,7 @@ export default function AuditTab({ permissions = null }) {
                               }
                             });
                           }}
-                          title="Format 40-bit dziesiętny Roger. Kliknij, aby zobaczyć historię użycia tej karty."
+                          title={canViewUserHistory ? 'Format 40-bit dziesiętny Roger. Kliknij, aby zobaczyć historię użycia tej karty.' : 'Format 40-bit dziesiętny Roger'}
                         >
                           {log.cardFormats.card40}
                         </span>
@@ -618,8 +625,9 @@ export default function AuditTab({ permissions = null }) {
                       {log.cardFormats.card24 ? (
                         <span
                           className="badge-card24"
-                          style={{ whiteSpace: 'nowrap', cursor: 'pointer' }}
+                          style={{ whiteSpace: 'nowrap', cursor: canViewUserHistory ? 'pointer' : 'default' }}
                           onClick={() => {
+                            if (!canViewUserHistory) return;
                             setSelectedHistoryTarget({
                               cardCode: log.cardFormats.card40 || log.cardFormats.card24,
                               user: {
@@ -632,7 +640,7 @@ export default function AuditTab({ permissions = null }) {
                               }
                             });
                           }}
-                          title="Format 24-bit dziesiętny (nadruk). Kliknij, aby zobaczyć historię użycia."
+                          title={canViewUserHistory ? 'Format 24-bit dziesiętny (nadruk). Kliknij, aby zobaczyć historię użycia.' : 'Format 24-bit dziesiętny (nadruk)'}
                         >
                           {log.cardFormats.card24}
                         </span>
@@ -646,8 +654,9 @@ export default function AuditTab({ permissions = null }) {
                       {log.cardFormats.card8_16 ? (
                         <span
                           className="badge-card8_16"
-                          style={{ whiteSpace: 'nowrap', cursor: 'pointer' }}
+                          style={{ whiteSpace: 'nowrap', cursor: canViewUserHistory ? 'pointer' : 'default' }}
                           onClick={() => {
+                            if (!canViewUserHistory) return;
                             setSelectedHistoryTarget({
                               cardCode: log.cardFormats.card40 || log.cardFormats.card24,
                               user: {
@@ -660,7 +669,7 @@ export default function AuditTab({ permissions = null }) {
                               }
                             });
                           }}
-                          title="Format 8,16 Wiegand (Facility,Card). Kliknij, aby zobaczyć historię użycia."
+                          title={canViewUserHistory ? 'Format 8,16 Wiegand (Facility,Card). Kliknij, aby zobaczyć historię użycia.' : 'Format 8,16 Wiegand (Facility,Card)'}
                         >
                           {log.cardFormats.card8_16}
                         </span>
@@ -797,10 +806,11 @@ export default function AuditTab({ permissions = null }) {
       )}
 
       {/* Modal historii użycia karty/użytkownika */}
-      {selectedHistoryTarget && (
+      {selectedHistoryTarget && canViewUserHistory && (
         <UserHistoryModal
           user={selectedHistoryTarget.user}
           cardCode={selectedHistoryTarget.cardCode}
+          canExport={canExportUsers}
           onClose={() => setSelectedHistoryTarget(null)}
         />
       )}
