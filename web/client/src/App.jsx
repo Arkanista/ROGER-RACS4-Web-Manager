@@ -689,6 +689,7 @@ export default function App() {
             {activeTab === 'doors' && canViewDoors && (
               <DoorsTab
                 key={`doors-${demoMode ? 'demo' : 'real'}`}
+                isAdmin={currentUser?.role === 'ADMIN'}
                 canEdit={canPulseDoors || canChangeDoorMode || canChangeEntireDoorMode || canTestDoors}
                 permissions={{
                   canPulse: canPulseDoors,

@@ -21,8 +21,16 @@ import {
   HistoryIcon,
   CloseIcon,
   ChevronLeftIcon,
-  ChevronRightIcon
+  ChevronRightIcon,
+  GearIcon
 } from './Icons.jsx';
+
+const AUDIT_DOOR_MODE_LABELS = {
+  normal: 'Normalny',
+  unlock: 'Odblokowane',
+  conditional_unlock: 'War. Odblokowane',
+  lock: 'Zablokowane'
+};
 
 export default function AuditTab({ permissions = null }) {
   const canViewUserHistory = permissions ? Boolean(permissions.canViewUserHistory) : true;
@@ -152,6 +160,8 @@ export default function AuditTab({ permissions = null }) {
       case 'SET_DOOR_MODE':
       case 'SET_ENTIRE_DOORS_MODE':
         return <DoorIcon size={14} color="#60a5fa" />;
+      case 'UPDATE_DOOR_SETTINGS':
+        return <GearIcon size={14} color="#38bdf8" />;
       case 'TEST_DOOR_COMMUNICATION':
       case 'TEST_ALL_DOORS_COMMUNICATION':
         return <ActivityIcon size={14} color="#a78bfa" />;
@@ -215,6 +225,12 @@ export default function AuditTab({ permissions = null }) {
         return (
           <span className="badge badge-info" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap' }}>
             <DoorIcon size={12} /> Zmiana Trybu
+          </span>
+        );
+      case 'UPDATE_DOOR_SETTINGS':
+        return (
+          <span className="badge badge-info" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap' }}>
+            <GearIcon size={12} /> Czujnik Drzwi
           </span>
         );
       case 'TEST_DOOR_COMMUNICATION':
@@ -309,10 +325,20 @@ export default function AuditTab({ permissions = null }) {
         return `Usunięto użytkownika #${target_id}`;
       case 'PULSE_DOOR':
         return `Impuls otwarcia dla: ${log.doorName || `Przejście #${target_id}`}`;
-      case 'SET_DOOR_MODE':
-        return `Ustawiono tryb "${details.mode || 'Normalny'}" dla: ${log.doorName || `Przejście #${target_id}`}`;
-      case 'SET_ENTIRE_DOORS_MODE':
-        return `Ustawiono tryb "${details.mode || 'Normalny'}" dla wszystkich przejść`;
+      case 'SET_DOOR_MODE': {
+        const modeLabel = AUDIT_DOOR_MODE_LABELS[details.mode] || details.mode || 'Normalny';
+        return `Ustawiono tryb "${modeLabel}" dla: ${log.doorName || `Przejście #${target_id}`}`;
+      }
+      case 'SET_ENTIRE_DOORS_MODE': {
+        const modeLabel = AUDIT_DOOR_MODE_LABELS[details.mode] || details.mode || 'Normalny';
+        return `Ustawiono tryb "${modeLabel}" dla wszystkich przejść`;
+      }
+      case 'UPDATE_DOOR_SETTINGS': {
+        const sensorState = details.sensorEnabled === false
+          ? 'Brak czujnika'
+          : (details.sensorInverted ? 'Czujnik obecny (odwrócona logika)' : 'Czujnik obecny (normalna logika)');
+        return `Konfiguracja czujnika dla ${log.doorName || `Przejście #${target_id}`}: ${sensorState}`;
+      }
       case 'TEST_DOOR_COMMUNICATION':
         return `Test czytnika: ${log.doorName || `Przejście #${target_id}`} (${details.commStatus || 'OK'}, ${details.responseTimeMs || 0} ms)`;
       case 'TEST_ALL_DOORS_COMMUNICATION':

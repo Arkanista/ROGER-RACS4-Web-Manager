@@ -202,6 +202,16 @@ export const initDb = async () => {
     )
   `);
 
+  // 7. Tabela ustawień czujników dla poszczególnych przejść/zamków
+  await run(`
+    CREATE TABLE IF NOT EXISTS door_settings (
+      door_id INTEGER PRIMARY KEY,
+      sensor_enabled INTEGER DEFAULT 1,
+      sensor_inverted INTEGER DEFAULT 0,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
   // Poprawka bezpieczeństwa: wyczyszczenie ewentualnych jawnych kodów PIN drzwi z lokalnej bazy SQLite
   await run("UPDATE user_pins SET pin_code = '' WHERE pin_code != ''");
 
@@ -856,5 +866,49 @@ export async function cleanupOldRecords() {
     console.error('[DB CLEANUP ERROR]', err.message);
   }
   return { deletedAuditLogs, deletedAccessEvents };
+}
+
+// ==============================================================================
+// USTAWIENIA CZUJNIKÓW PRZEJŚĆ / ZAMKÓW
+// ==============================================================================
+
+export async function getAllDoorSettings() {
+  try {
+    const rows = await query('SELECT door_id, sensor_enabled, sensor_inverted FROM door_settings');
+    const map = {};
+    for (const row of rows) {
+      map[Number(row.door_id)] = {
+        sensorEnabled: row.sensor_enabled !== 0,
+        sensorInverted: Boolean(row.sensor_inverted)
+      };
+    }
+    return map;
+  } catch (err) {
+    console.error('[DB GET DOOR SETTINGS ERROR]', err.message);
+    return {};
+  }
+}
+
+export async function saveDoorSettings(doorId, { sensorEnabled = true, sensorInverted = false } = {}) {
+  const id = parseInt(doorId, 10);
+  if (!Number.isInteger(id) || id <= 0) {
+    throw new Error('Nieprawidłowe ID drzwi');
+  }
+  const enabledVal = sensorEnabled ? 1 : 0;
+  const invertedVal = sensorInverted ? 1 : 0;
+  await run(
+    `INSERT INTO door_settings (door_id, sensor_enabled, sensor_inverted, updated_at)
+     VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+     ON CONFLICT(door_id) DO UPDATE SET
+       sensor_enabled = excluded.sensor_enabled,
+       sensor_inverted = excluded.sensor_inverted,
+       updated_at = CURRENT_TIMESTAMP`,
+    [id, enabledVal, invertedVal]
+  );
+  return {
+    doorId: id,
+    sensorEnabled: Boolean(enabledVal),
+    sensorInverted: Boolean(invertedVal)
+  };
 }
 

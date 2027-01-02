@@ -9,10 +9,80 @@ import {
   PulseIcon,
   ActivityIcon,
   PrinterIcon,
-  RefreshIcon
+  RefreshIcon,
+  ClockIcon,
+  ShieldIcon,
+  GearIcon
 } from './Icons.jsx';
 
-export default function DoorsTab({ canEdit = true, permissions = null }) {
+const MODE_META = {
+  normal: {
+    key: 'normal',
+    label: 'Normalny',
+    badgeLabel: 'Tryb Normalny',
+    badgeClass: 'badge-success',
+    color: '#10b981',
+    textColor: '#34d399',
+    dotColor: '#34d399'
+  },
+  unlock: {
+    key: 'unlock',
+    label: 'Odblokowane',
+    badgeLabel: 'Odblokowane',
+    badgeClass: 'badge-warning',
+    color: '#f59e0b',
+    textColor: '#fbbf24',
+    dotColor: '#fbbf24'
+  },
+  conditional_unlock: {
+    key: 'conditional_unlock',
+    label: 'War. Odblokowane',
+    badgeLabel: 'War. Odblokowane',
+    badgeClass: 'badge-info',
+    color: '#0ea5e9',
+    textColor: '#38bdf8',
+    dotColor: '#38bdf8'
+  },
+  lock: {
+    key: 'lock',
+    label: 'Zablokowane',
+    badgeLabel: 'Zablokowane',
+    badgeClass: 'badge-danger',
+    color: '#ef4444',
+    textColor: '#f87171',
+    dotColor: '#f87171'
+  }
+};
+
+function detectDoorModeKey(modeText) {
+  const s = String(modeText || '');
+  if (/zablokowan/i.test(s)) return 'lock';
+  if (/war.*odblokowan/i.test(s)) return 'conditional_unlock';
+  if (/odblokowan/i.test(s)) return 'unlock';
+  return 'normal';
+}
+
+function formatSensorStatus(door) {
+  if (door.sensorEnabled === false) {
+    return { text: 'Brak czujnika', muted: true, inverted: false, raw: door.doorStatus || '—' };
+  }
+  const raw = String(door.doorStatus || '').trim();
+  if (!raw || raw === '-') {
+    return { text: '—', muted: true, inverted: Boolean(door.sensorInverted), raw };
+  }
+  if (!door.sensorInverted) {
+    return { text: raw, muted: false, inverted: false, raw };
+  }
+  let flipped = raw;
+  if (/^otwart[eay]$/i.test(raw)) {
+    flipped = raw.toLowerCase().endsWith('a') ? 'Zamknięta' : (raw.toLowerCase().endsWith('y') ? 'Zamknięty' : 'Zamknięte');
+  } else if (/^zamkni[eę]t[eay]$/i.test(raw)) {
+    flipped = raw.toLowerCase().endsWith('a') ? 'Otwarta' : (raw.toLowerCase().endsWith('y') ? 'Otwarty' : 'Otwarte');
+  }
+  return { text: flipped, muted: false, inverted: true, raw };
+}
+
+export default function DoorsTab({ isAdmin = false, canEdit = true, permissions = null }) {
   const canPulse = permissions ? Boolean(permissions.canPulse) : canEdit;
   const canChangeMode = permissions ? Boolean(permissions.canChangeMode) : canEdit;
   const canChangeEntireMode = permissions ? Boolean(permissions.canChangeEntireMode) : canEdit;
@@ -27,6 +97,8 @@ export default function DoorsTab({ canEdit = true, permissions = null }) {
   const [testingAll, setTestingAll] = useState(false);
   const [testSummary, setTestSummary] = useState(null);
   const [error, setError] = useState(null);
+  const [openSettingsId, setOpenSettingsId] = useState(null);
+  const [savingSettings, setSavingSettings] = useState({});
 
   const fetchDoors = async () => {
     try {
@@ -71,17 +143,12 @@ export default function DoorsTab({ canEdit = true, permissions = null }) {
   // Bezpośrednie ustawienie wybranego trybu
   const handleSetMode = async (door, targetMode) => {
     setActionInProgress(prev => ({ ...prev, [door.id]: 'mode' }));
+    setError(null);
 
-    // Natychmiastowy update optymistyczny w UI
-    setDoors(prevDoors => prevDoors.map(d => {
-      if (d.id === door.id) {
-        return {
-          ...d,
-          mode: targetMode === 'unlock' ? 'Odblokowane' : 'Normalny'
-        };
-      }
-      return d;
-    }));
+    const optimisticLabel = MODE_META[targetMode]?.label || 'Normalny';
+    setDoors(prevDoors => prevDoors.map(d => (
+      d.id === door.id ? { ...d, mode: optimisticLabel } : d
+    )));
 
     try {
       const res = await authFetch(`/api/doors/${door.id}/mode`, {
@@ -89,7 +156,10 @@ export default function DoorsTab({ canEdit = true, permissions = null }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ mode: targetMode })
       });
-      if (!res.ok) throw new Error('Błąd zmiany trybu');
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || 'Błąd zmiany trybu');
+      }
       setTimeout(fetchDoors, 500);
     } catch (err) {
       setError('Błąd zmiany trybu: ' + err.message);
@@ -99,17 +169,62 @@ export default function DoorsTab({ canEdit = true, permissions = null }) {
     }
   };
 
-  // Globalne otwarcie / normalizacja
+  // Zapis ustawień czujnika dla konkretnych drzwi
+  const handleSaveSensorSettings = async (door, patch) => {
+    const nextEnabled = patch.sensorEnabled !== undefined ? patch.sensorEnabled : (door.sensorEnabled !== false);
+    const nextInverted = patch.sensorInverted !== undefined ? patch.sensorInverted : Boolean(door.sensorInverted);
+
+    setSavingSettings(prev => ({ ...prev, [door.id]: true }));
+    setError(null);
+    setDoors(prevDoors => prevDoors.map(d => (
+      d.id === door.id ? { ...d, sensorEnabled: nextEnabled, sensorInverted: nextInverted } : d
+    )));
+
+    try {
+      const res = await authFetch(`/api/doors/${door.id}/settings`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sensorEnabled: nextEnabled, sensorInverted: nextInverted })
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || 'Błąd zapisu ustawień czujnika');
+      }
+    } catch (err) {
+      setError('Błąd zapisu ustawień czujnika: ' + err.message);
+      fetchDoors();
+    } finally {
+      setSavingSettings(prev => ({ ...prev, [door.id]: false }));
+    }
+  };
+
+  // Globalne ustawienie trybu wszystkich przejść
   const handleEntireMode = async (mode) => {
-    const isUnlock = mode === 'unlock';
+    const dialogConfig = {
+      unlock: {
+        title: 'Odblokować wszystkie przejścia?',
+        message: 'UWAGA: Czy na pewno chcesz ODBLOKOWAĆ NA STAŁE wszystkie drzwi w całym obiekcie? Kontrola dostępu zostanie wstrzymana.',
+        confirmText: 'Odblokuj wszystkie drzwi',
+        confirmType: 'danger'
+      },
+      lock: {
+        title: 'Zablokować wszystkie przejścia?',
+        message: 'UWAGA: Czy na pewno chcesz ZABLOKOWAĆ wszystkie drzwi w całym obiekcie? Nawet ważne karty dostępu będą ignorowane.',
+        confirmText: 'Zablokuj wszystkie drzwi',
+        confirmType: 'danger'
+      },
+      normal: {
+        title: 'Przywrócić tryb normalny?',
+        message: 'Czy na pewno chcesz przywrócić tryb NORMALNY (aktywną kontrolę dostępu kartami) dla wszystkich drzwi w obiekcie?',
+        confirmText: 'Przywróć tryb normalny',
+        confirmType: 'info'
+      }
+    }[mode];
+    if (!dialogConfig) return;
+
     const ok = await confirm({
-      title: isUnlock ? 'Odblokować wszystkie przejścia?' : 'Przywrócić tryb normalny?',
-      message: isUnlock
-        ? 'UWAGA: Czy na pewno chcesz ODBLOKOWAĆ NA STAŁE wszystkie drzwi w całym obiekcie? Kontrola dostępu zostanie wstrzymana.'
-        : 'Czy na pewno chcesz przywrócić tryb NORMALNY (aktywną kontrolę dostępu kartami) dla wszystkich drzwi w obiekcie?',
-      confirmText: isUnlock ? 'Odblokuj wszystkie drzwi' : 'Przywróć tryb normalny',
-      cancelText: 'Anuluj',
-      confirmType: isUnlock ? 'danger' : 'info'
+      ...dialogConfig,
+      cancelText: 'Anuluj'
     });
     if (!ok) return;
 
@@ -201,13 +316,14 @@ export default function DoorsTab({ canEdit = true, permissions = null }) {
 
     const rows = doors.map(d => {
       const test = testResults[d.id];
-      const isUnlocked = /odblokowan/i.test(d.mode || '');
+      const modeKey = detectDoorModeKey(d.mode);
+      const sensor = formatSensorStatus(d);
       return {
         id: `#${d.id}`,
         name: d.name,
         group: d.group || '—',
-        mode: isUnlocked ? 'Odblokowane' : (d.mode || 'Normalny'),
-        doorStatus: d.doorStatus || 'OK',
+        mode: MODE_META[modeKey].label,
+        doorStatus: sensor.inverted ? `${sensor.text} (odwr.)` : sensor.text,
         commStatus: test ? (test.success ? `OK (${test.responseTimeMs} ms)` : 'BŁĄD KOMUNIKACJI') : (d.commStatus || 'OK'),
         lastTest: test ? `${new Date(test.timestamp).toLocaleTimeString()} - ${test.message || 'OK'}` : 'Brak testu w tej sesji'
       };
@@ -291,17 +407,27 @@ export default function DoorsTab({ canEdit = true, permissions = null }) {
                   onClick={() => handleEntireMode('normal')}
                   title="Przywróć wszystkie drzwi do normalnej kontroli dostępu"
                 >
-                  <LockIcon size={14} />
+                  <ShieldIcon size={14} />
                   <span>Wszystkie: Normalny</span>
                 </button>
                 <button
                   type="button"
-                  className="action-panel-btn danger"
+                  className="action-panel-btn"
                   onClick={() => handleEntireMode('unlock')}
                   title="Natychmiastowe odblokowanie wszystkich przejść"
+                  style={{ color: '#fbbf24' }}
                 >
                   <UnlockIcon size={14} />
                   <span>Wszystkie: Odblokuj</span>
+                </button>
+                <button
+                  type="button"
+                  className="action-panel-btn danger"
+                  onClick={() => handleEntireMode('lock')}
+                  title="Natychmiastowa blokada wszystkich przejść (ignoruje ważne karty)"
+                >
+                  <LockIcon size={14} />
+                  <span>Wszystkie: Zablokuj</span>
                 </button>
               </div>
             )}
@@ -339,16 +465,48 @@ export default function DoorsTab({ canEdit = true, permissions = null }) {
 
       <div className="doors-grid">
         {doors.map(d => {
-          // Odporne na odmiany językowe wykrywanie stanu odblokowanego
-          const isUnlocked = /odblokowan/i.test(d.mode || '');
+          const modeKey = detectDoorModeKey(d.mode);
+          const meta = MODE_META[modeKey];
+          const sensor = formatSensorStatus(d);
           const isPulsing = actionInProgress[d.id] === 'pulse';
           const isChangingMode = actionInProgress[d.id] === 'mode';
           const isTestingThis = actionInProgress[d.id] === 'test';
+          const isSettingsOpen = openSettingsId === d.id;
+          const isSavingThis = Boolean(savingSettings[d.id]);
           const test = testResults[d.id];
+
+          const renderModeButton = (targetKey, IconComponent, label) => {
+            const isActive = modeKey === targetKey;
+            const targetMeta = MODE_META[targetKey];
+            return (
+              <button
+                key={targetKey}
+                type="button"
+                className={`btn btn-sm ${isActive ? 'btn-primary' : 'btn-secondary'}`}
+                style={{
+                  fontSize: '0.78rem',
+                  padding: '0.38rem 0.45rem',
+                  background: isActive ? targetMeta.color : undefined,
+                  borderColor: isActive ? targetMeta.color : undefined,
+                  color: isActive ? '#ffffff' : undefined,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '0.3rem',
+                  whiteSpace: 'nowrap'
+                }}
+                onClick={() => handleSetMode(d, targetKey)}
+                disabled={!canChangeMode || isChangingMode || isTestingThis || isActive}
+                title={!canChangeMode ? 'Brak uprawnienia do zmiany trybu drzwi' : `Ustaw tryb: ${label}`}
+              >
+                <IconComponent size={13} /> {label}
+              </button>
+            );
+          };
 
           return (
             <div key={d.id} className="door-card" style={{
-              borderLeft: isUnlocked ? '4px solid #f59e0b' : '4px solid #10b981'
+              borderLeft: `4px solid ${meta.color}`
             }}>
               <div className="door-card-header">
                 <div>
@@ -361,28 +519,94 @@ export default function DoorsTab({ canEdit = true, permissions = null }) {
                   </div>
                 </div>
 
-                {isUnlocked ? (
-                  <span className="badge badge-warning">
-                    <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#fbbf24', display: 'inline-block' }} />
-                    Odblokowane
-                  </span>
-                ) : (
-                  <span className="badge badge-success">
-                    <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#34d399', display: 'inline-block' }} />
-                    Tryb Normalny
-                  </span>
-                )}
+                <span className={`badge ${meta.badgeClass}`}>
+                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: meta.dotColor, display: 'inline-block' }} />
+                  {meta.badgeLabel}
+                </span>
               </div>
 
               <div style={{ background: 'rgba(0,0,0,0.25)', padding: '0.75rem', borderRadius: '8px', fontSize: '0.85rem' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.3rem' }}>
-                  <span style={{ color: 'var(--text-dim)' }}>Stan czujnika:</span>
-                  <span style={{ fontWeight: 600 }}>{d.doorStatus || 'OK'}</span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.3rem', gap: '0.4rem' }}>
+                  <span style={{ color: 'var(--text-dim)', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                    Stan czujnika:
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => setOpenSettingsId(isSettingsOpen ? null : d.id)}
+                        title="Konfiguracja czujnika drzwi (tylko Administrator)"
+                        style={{
+                          background: isSettingsOpen ? 'rgba(56, 189, 248, 0.18)' : 'transparent',
+                          border: '1px solid transparent',
+                          borderColor: isSettingsOpen ? 'rgba(56, 189, 248, 0.4)' : 'transparent',
+                          borderRadius: '4px',
+                          padding: '1px 3px',
+                          cursor: 'pointer',
+                          color: isSettingsOpen ? '#38bdf8' : 'var(--text-dim)',
+                          display: 'inline-flex',
+                          alignItems: 'center'
+                        }}
+                      >
+                        <GearIcon size={12} />
+                      </button>
+                    )}
+                  </span>
+                  <span
+                    style={{ fontWeight: 600, color: sensor.muted ? 'var(--text-muted)' : undefined }}
+                    title={sensor.inverted ? `Wartość surowa z PR Master: ${sensor.raw}` : undefined}
+                  >
+                    {sensor.text}
+                    {sensor.inverted && !sensor.muted && (
+                      <span style={{ fontSize: '0.7rem', color: 'var(--text-dim)', fontWeight: 400, marginLeft: '0.3rem' }}>
+                        (odwr.)
+                      </span>
+                    )}
+                  </span>
                 </div>
+
+                {isSettingsOpen && isAdmin && (
+                  <div style={{
+                    margin: '0.45rem 0 0.5rem',
+                    padding: '0.5rem 0.6rem',
+                    background: 'rgba(15, 23, 42, 0.75)',
+                    border: '1px solid rgba(148, 163, 184, 0.2)',
+                    borderRadius: '6px',
+                    fontSize: '0.78rem',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.35rem'
+                  }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', cursor: 'pointer', userSelect: 'none' }}>
+                      <input
+                        type="checkbox"
+                        checked={d.sensorEnabled !== false}
+                        disabled={isSavingThis}
+                        onChange={(e) => handleSaveSensorSettings(d, { sensorEnabled: e.target.checked })}
+                      />
+                      <span>Czujnik drzwi obecny</span>
+                    </label>
+                    <label style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.45rem',
+                      cursor: d.sensorEnabled === false ? 'not-allowed' : 'pointer',
+                      opacity: d.sensorEnabled === false ? 0.5 : 1,
+                      userSelect: 'none'
+                    }}>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(d.sensorInverted)}
+                        disabled={isSavingThis || d.sensorEnabled === false}
+                        onChange={(e) => handleSaveSensorSettings(d, { sensorInverted: e.target.checked })}
+                      />
+                      <span>Odwróć logikę (Otwarte ↔ Zamknięte)</span>
+                    </label>
+                  </div>
+                )}
+
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span style={{ color: 'var(--text-dim)' }}>Bieżący tryb:</span>
-                  <span style={{ fontWeight: 600, color: isUnlocked ? '#fbbf24' : '#34d399' }}>
-                    {d.mode || 'Normalny'}
+                  <span style={{ fontWeight: 600, color: meta.textColor }}>
+                    {d.mode || meta.label}
                   </span>
                 </div>
 
@@ -409,51 +633,16 @@ export default function DoorsTab({ canEdit = true, permissions = null }) {
                 )}
               </div>
 
-              {/* Bezpośredni wybór trybu pracy drzwi */}
+              {/* Bezpośredni wybór trybu pracy drzwi (pełen komplet 4 trybów PR Master) */}
               <div style={{ marginTop: '0.75rem' }}>
                 <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '0.4rem' }}>
                   Wybierz tryb pracy kontrolera:
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.4rem' }}>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${!isUnlocked ? 'btn-primary' : 'btn-secondary'}`}
-                    style={{
-                      fontSize: '0.8rem',
-                      padding: '0.35rem 0.5rem',
-                      background: !isUnlocked ? '#10b981' : undefined,
-                      borderColor: !isUnlocked ? '#10b981' : undefined,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '0.3rem'
-                    }}
-                    onClick={() => handleSetMode(d, 'normal')}
-                    disabled={!canChangeMode || isChangingMode || isTestingThis || !isUnlocked}
-                    title={!canChangeMode ? 'Brak uprawnienia do zmiany trybu drzwi' : undefined}
-                  >
-                    <LockIcon size={13} /> Normalny
-                  </button>
-
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${isUnlocked ? 'btn-danger' : 'btn-secondary'}`}
-                    style={{
-                      fontSize: '0.8rem',
-                      padding: '0.35rem 0.5rem',
-                      background: isUnlocked ? '#ef4444' : undefined,
-                      borderColor: isUnlocked ? '#ef4444' : undefined,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '0.3rem'
-                    }}
-                    onClick={() => handleSetMode(d, 'unlock')}
-                    disabled={!canChangeMode || isChangingMode || isTestingThis || isUnlocked}
-                    title={!canChangeMode ? 'Brak uprawnienia do zmiany trybu drzwi' : undefined}
-                  >
-                    <UnlockIcon size={13} /> Odblokowane
-                  </button>
+                  {renderModeButton('normal', ShieldIcon, 'Normalny')}
+                  {renderModeButton('unlock', UnlockIcon, 'Odblokowane')}
+                  {renderModeButton('conditional_unlock', ClockIcon, 'War. Odblokowane')}
+                  {renderModeButton('lock', LockIcon, 'Zablokowane')}
                 </div>
               </div>
 

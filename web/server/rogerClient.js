@@ -1661,23 +1661,37 @@ export class RogerClient extends EventEmitter {
   }
 
   /**
-   * Ustawienie trybu pracy drzwi: 'unlock' (stale odblokowane) lub 'normal' (kontrola dostępu)
+   * Ustawienie trybu pracy drzwi: 'normal', 'unlock', 'conditional_unlock' lub 'lock'
+   * Uwaga: serwer PR Master używa oryginalnej pisowni 'SetBarriedMode' (literówka producenta).
    */
   async setDoorMode(doorId, mode) {
     const id = parseInt(doorId, 10);
     if (!Number.isInteger(id) || id <= 0) throw new Error('Nieprawidłowe ID drzwi');
-    const cmdStr = mode === 'unlock'
-      ? `Controller_SetUnlockMode ${id}`
-      : `Controller_SetNormalMode ${id}`;
+    const cmdMap = {
+      normal: `Controller_SetNormalMode ${id}`,
+      unlock: `Controller_SetUnlockMode ${id}`,
+      conditional_unlock: `Controller_SetConditionalUnlockMode ${id}`,
+      lock: `Controller_SetBarriedMode ${id}`
+    };
+    const cmdStr = cmdMap[mode];
+    if (!cmdStr) throw new Error(`Nieprawidłowy tryb drzwi: ${mode}`);
 
     return this.executeAction(cmdStr, 500);
   }
 
   /**
-   * Globalne odblokowanie lub normalizacja wszystkich drzwi w obiekcie
+   * Globalna zmiana trybu wszystkich drzwi w obiekcie: 'normal', 'unlock', 'conditional_unlock' lub 'lock'
    */
   async setEntireDoorsMode(mode) {
-    const cmdStr = mode === 'unlock' ? 'Entire_SetUnlockMode' : 'Entire_SetNormalMode';
+    const cmdMap = {
+      normal: 'Entire_SetNormalMode',
+      unlock: 'Entire_SetUnlockMode',
+      conditional_unlock: 'Entire_SetConditionalUnlockMode',
+      lock: 'Entire_SetBarriedMode'
+    };
+    const cmdStr = cmdMap[mode];
+    if (!cmdStr) throw new Error(`Nieprawidłowy tryb globalny drzwi: ${mode}`);
+
     return this.executeAction(cmdStr, 500);
   }
 

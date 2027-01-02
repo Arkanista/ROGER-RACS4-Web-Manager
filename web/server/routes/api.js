@@ -23,7 +23,9 @@ import {
   getUniqueDoors,
   getSettings,
   saveSettings,
-  cleanupOldRecords
+  cleanupOldRecords,
+  getAllDoorSettings,
+  saveDoorSettings
 } from '../db.js';
 
 const execFileAsync = promisify(execFile);
@@ -879,10 +881,45 @@ router.get('/groups', authenticateToken, requireAnyPermission(['users.view', 'do
  */
 router.get('/doors', authenticateToken, requirePermission('doors.view'), async (req, res) => {
   try {
-    const doors = await rogerClient.getDoors();
-    res.json(doors);
+    const [doors, doorSettings] = await Promise.all([
+      rogerClient.getDoors(),
+      getAllDoorSettings()
+    ]);
+    const enriched = doors.map(d => {
+      const ds = doorSettings[Number(d.id)];
+      return {
+        ...d,
+        sensorEnabled: ds ? ds.sensorEnabled : true,
+        sensorInverted: ds ? ds.sensorInverted : false
+      };
+    });
+    res.json(enriched);
   } catch (err) {
     console.error('API /doors błąd:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * Zapis ustawień czujnika dla konkretnych drzwi (obecność czujnika / odwrócenie logiki NO/NC)
+ * Dostępne wyłącznie dla roli ADMIN.
+ */
+router.put('/doors/:id/settings', authenticateToken, requireRole(['ADMIN']), async (req, res) => {
+  try {
+    const doorId = parseInt(req.params.id, 10);
+    if (!Number.isInteger(doorId) || doorId <= 0) {
+      return res.status(400).json({ error: 'Nieprawidłowe ID drzwi' });
+    }
+    const sensorEnabled = req.body?.sensorEnabled !== false;
+    const sensorInverted = Boolean(req.body?.sensorInverted);
+
+    const saved = await saveDoorSettings(doorId, { sensorEnabled, sensorInverted });
+    const ip = cleanIp(req.ip || req.socket.remoteAddress || '');
+    await logAudit('UPDATE_DOOR_SETTINGS', doorId, { sensorEnabled: saved.sensorEnabled, sensorInverted: saved.sensorInverted }, req.user?.username || 'admin', ip);
+
+    res.json({ success: true, ...saved });
+  } catch (err) {
+    console.error(`API PUT /doors/${req.params.id}/settings błąd:`, err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -909,8 +946,10 @@ router.post('/doors/:id/pulse', authenticateToken, requirePermission('doors.puls
   }
 });
 
+const VALID_DOOR_MODES = ['normal', 'unlock', 'conditional_unlock', 'lock'];
+
 /**
- * Ustawienie trybu drzwi (Normalny / Stałe odblokowanie)
+ * Ustawienie trybu drzwi (Normalny / Odblokowane / War. Odblokowane / Zablokowane)
  */
 router.post('/doors/:id/mode', authenticateToken, requirePermission('doors.mode'), async (req, res) => {
   try {
@@ -918,10 +957,12 @@ router.post('/doors/:id/mode', authenticateToken, requirePermission('doors.mode'
     if (!Number.isInteger(doorId) || doorId <= 0) {
       return res.status(400).json({ error: 'Nieprawidłowe ID drzwi' });
     }
-    const { mode } = req.body || {}; // 'unlock' | 'normal'
+    const { mode } = req.body || {};
 
-    if (!['unlock', 'normal'].includes(mode)) {
-      return res.status(400).json({ error: 'Nieprawidłowy tryb. Dopuszczalne: "unlock" lub "normal"' });
+    if (!VALID_DOOR_MODES.includes(mode)) {
+      return res.status(400).json({
+        error: 'Nieprawidłowy tryb. Dopuszczalne: "normal", "unlock", "conditional_unlock" lub "lock"'
+      });
     }
 
     await rogerClient.setDoorMode(doorId, mode);
@@ -936,13 +977,15 @@ router.post('/doors/:id/mode', authenticateToken, requirePermission('doors.mode'
 });
 
 /**
- * Globalne odblokowanie / normalizacja wszystkich drzwi w obiekcie
+ * Globalna zmiana trybu wszystkich drzwi w obiekcie
  */
 router.post('/doors/entire-mode', authenticateToken, requirePermission('doors.entire_mode'), async (req, res) => {
   try {
-    const { mode } = req.body || {}; // 'unlock' | 'normal'
-    if (!['unlock', 'normal'].includes(mode)) {
-      return res.status(400).json({ error: 'Nieprawidłowy tryb. Dopuszczalne: "unlock" lub "normal"' });
+    const { mode } = req.body || {};
+    if (!VALID_DOOR_MODES.includes(mode)) {
+      return res.status(400).json({
+        error: 'Nieprawidłowy tryb. Dopuszczalne: "normal", "unlock", "conditional_unlock" lub "lock"'
+      });
     }
 
     await rogerClient.setEntireDoorsMode(mode);
